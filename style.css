@@ -84,3 +84,5 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .times{margin-bottom:6px}
 .pay{font-size:23px;font-weight:650;margin-top:8px}
 #forecast:empty{display:none}
+.money{margin:14px 0 0}
+.money+.small{margin-top:4px}

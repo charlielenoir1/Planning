@@ -11,8 +11,9 @@ const EPOCH = '0000-01-01';
 // sessions : { id, date, start, end, pause, note }, heures en « HH:MM » ; une fin avant le début tombe le lendemain
 // presets : heures proposées en boutons sous Début et Fin, et pause habituelle en minutes
 // rates : taux horaires en euros, valables à partir de « from » comme les plans
+// pay : nature du taux saisi (brut ou net) et cotisations salariales en %, pour passer de l'un à l'autre
 // off : { date: motif } ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
-const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 }, rates: [] });
+const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 }, rates: [], pay: { kind: 'brut', charges: 22 } });
 let data, byDay, first;
 function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
@@ -36,6 +37,8 @@ function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde
   if (d.presets?.pause >= 0 && d.presets.pause <= 600) out.presets.pause = Math.round(d.presets.pause);
   const rates = (Array.isArray(d.rates) ? d.rates : []).filter(x => x && typeof x.from === 'string' && x.rate >= 0 && x.rate <= 1000);
   if (rates.some(x => x.from === EPOCH)) out.rates = rates.map(x => ({ from: x.from, rate: +x.rate })).sort((a, b) => a.from.localeCompare(b.from));
+  if (d.pay?.kind === 'net') out.pay.kind = 'net';
+  if (d.pay?.charges >= 0 && d.pay.charges <= 60) out.pay.charges = +d.pay.charges;
   const plans = (Array.isArray(d.plans) ? d.plans : []).filter(p => p && typeof p.from === 'string' && Array.isArray(p.days) && p.days.length === 7 && p.days.every(n => n >= 0 && n <= 1440));
   if (plans.some(p => p.from === EPOCH)) out.plans = plans.sort((a, b) => a.from.localeCompare(b.from));
   return out;
@@ -72,6 +75,11 @@ function split(d, m) { // m minutes travaillées le jour d, réparties en [norma
 }
 const pay = (d, m) => { const [n, q, h] = split(d, m); return (n + q * 1.25 + h * 1.5) * rateOn(d) / 60; };
 const earned = d => pay(d, worked(d));
+function money(days) { // brut et net d'une période ; celui qui n'est pas saisi est estimé
+  const sum = total(days, earned), keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
+  if (!sum) return '';
+  return `<dl class="sum money"><dt>${net ? 'Brut estimé' : 'Brut'}</dt><dd class="num gross">${euros(net ? sum / keep : sum)}</dd><dt>${net ? 'Net' : 'Net estimé'}</dt><dd class="num net">${euros(net ? sum : sum * keep)}</dd></dl>${extras(days)}`;
+}
 function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
   const sum = days.map(d => split(d, worked(d))).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0]);
   const parts = [[sum[1], '+25'], [sum[2], '+50']].filter(x => x[0]).map(([m, p]) => `${fmt(m)} à ${p}\u00a0%`);
@@ -112,7 +120,7 @@ function head(title, sub, prev, next) {
 }
 function summary(a, b) {
   const g = gap(a, b), all = first ? gap(first, today()) : null, current = a <= today() && b >= today();
-  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${total(range(a, b), earned) ? `<p class="pay num">${euros(total(range(a, b), earned))}</p>${extras(range(a, b))}` : ''}
+  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${money(range(a, b))}
   <dl class="sum"><dt>${current ? 'Écart à ce jour' : 'Écart'}</dt><dd class="num">${g === null ? '–' : signed(g)}</dd>${all === null ? '' : `<dt>Solde depuis le ${say(first, { day: 'numeric', month: 'short', year: 'numeric' })}</dt><dd class="num">${signed(all)}</dd>`}</dl>`;
 }
 function bars(rows) { // rows : { href, name, sub, w, p, now, off }
@@ -139,7 +147,7 @@ function press(form) { for (const b of form.querySelectorAll('[data-time]')) b.s
 function forecast(s) { // durée et gain des horaires affichés, avant d'enregistrer
   if (!isTime(s.start) || !isTime(s.end) || s.start === s.end || !(s.pause >= 0) || s.pause >= span(s)) return '';
   const rate = rateOn(day());
-  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(pay(day(), len(s)))}</strong>${split(day(), len(s))[0] < len(s) ? ', heures supplémentaires majorées' : ''}` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
+  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(pay(day(), len(s)))} ${data.pay.kind}</strong>${split(day(), len(s))[0] < len(s) ? ', heures supplémentaires majorées' : ''}` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
 }
 function quick(d) {
   const s = usual(d);
@@ -158,7 +166,7 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))}</p>${extras([d])}` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))} ${data.pay.kind}</p>${extras([d])}` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
       <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
@@ -187,8 +195,10 @@ const screens = {
       <div class="week">${DAYS.map((d, i) => `<label><span class="day" style="display:block">${d}</span><input class="field" name="d${i}" autocomplete="off" value="${p[i] ? fmt(p[i]) : 0}"></label>`).join('')}<strong>Total</strong><strong class="num" id="sum" style="text-align:right;padding-right:14px">${fmt(p.reduce((x, y) => x + y, 0))}</strong></div>
       <label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>
       <p class="err" role="alert"></p><button class="btn hot">Enregistrer les heures prévues</button></form>
-      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes. Mets ton taux net pour voir du net, ou brut pour du brut. Chaque semaine, les heures sont majorées de 25 % de la 36e à la 43e, puis de 50 % au-delà.</p>
+      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes, en brut et en net. Chaque semaine, les heures sont majorées de 25 % de la 36e à la 43e, puis de 50 % au-delà.</p>
       <label>Euros par heure<input class="field" name="rate" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,50" value="${rateOn(today()) ? String(rateOn(today())).replace('.', ',') : ''}"></label>
+      <div class="pair"><label>Ce taux est<select class="field" name="kind"><option value="brut">Brut</option><option value="net"${data.pay.kind === 'net' ? ' selected' : ''}>Net</option></select></label><label>Cotisations, en %<input class="field" name="charges" inputmode="decimal" autocomplete="off" value="${String(data.pay.charges).replace('.', ',')}"></label></div>
+      <p class="soft small">Les cotisations sont la part retirée du brut pour obtenir le net, souvent autour de 22 % pour un salarié non cadre. Ta fiche de paie permet de l’ajuster.</p>
       ${data.rates.length ? '<label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>' : ''}
       <p class="err" role="alert"></p><button class="btn">Enregistrer le taux horaire</button></form>
       <h2>Horaires habituels</h2><form id="presets" class="stack" novalidate><p class="soft">Les boutons proposés sous Début et Fin, et la pause déjà remplie. Sépare les heures par une virgule, quatre au plus.</p>
@@ -300,8 +310,11 @@ const forms = {
   pay(f, fail) {
     const v = f.rate.value.replace(/[\s€]/g, '').replace(',', '.'), rate = v ? +v : 0;
     if (!/^(\d+(\.\d{1,2})?)?$/.test(v) || rate > 1000) return fail('Taux illisible. Écris par exemple 12,50.');
+    const c = f.charges.value.replace(/[\s%]/g, '').replace(',', '.');
+    if (!/^\d+(\.\d+)?$/.test(c) || +c > 60) { f.charges.focus(); return fail('Cotisations illisibles. Écris par exemple 22, 60 au plus.'); }
+    data.pay = { kind: f.kind.value, charges: +c };
     const from = !data.rates.length || f.scope.value === 'all' ? EPOCH : monday(today()); // le premier taux vaut pour tout
-    data.rates = [...data.rates.filter(x => x.from < from), { from, rate }];
+    if (from === EPOCH || rate !== rateOn(today())) data.rates = [...data.rates.filter(x => x.from < from), { from, rate }];
     save(); toast(rate ? 'Taux horaire enregistré' : 'Taux horaire retiré');
   },
   presets(f, fail) {
