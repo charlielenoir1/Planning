@@ -125,7 +125,6 @@ function counter() { // compteur de récup à ce jour, en minutes
   return Math.round(data.recupStart + gained - total(Object.keys(data.off).filter(d => d <= today()), recupNeed));
 }
 const amount = m => m < 0 ? signed(m) : m ? fmt(m) : '0\u00a0h';
-const usesRecup = () => !!data.recupStart || Object.keys(data.bank).length > 0 || Object.values(data.off).includes(RECUP);
 const earned = d => dueFor(d) + ((d <= today() ? recupNeed(d) : 0) - banked(d)[1]) * rateOn(d) / 60;
 function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est pas saisi est estimé
   const keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
@@ -182,8 +181,7 @@ function summary(a, b) {
 }
 function recup(m) { // compteur de récup ; m : lundi de la semaine affichée, pour y mettre des heures
   const extra = m ? overtime(m) : 0;
-  if (!extra && !usesRecup()) return '';
-  return `<div class="recup"><p><span class="soft small">Compteur de récup</span><strong class="num">${amount(counter())}</strong></p>${extra ? `<button class="btn" data-act="bank">${data.bank[m] ? 'Modifier la récup' : 'Mettre en récup'}</button>` : ''}</div>`;
+  return `<div class="recup"><p><span class="soft small">Compteur de récup</span><strong class="num">${amount(counter())}</strong>${m && !extra ? '<span class="soft small">Se remplit avec les heures au-delà de 35 h.</span>' : ''}</p>${extra ? `<button class="btn" data-act="bank">${data.bank[m] ? 'Modifier la récup' : 'Mettre en récup'}</button>` : ''}</div>`;
 }
 function gainOf(m, min) { // minutes de récup obtenues pour min minutes supplémentaires de la semaine
   const q = total(weekOf(m), d => split(d, weekly(d))[1]);
@@ -233,8 +231,8 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0 && !off) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `${hero([d], state)}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : ask ? quick(d) : ''}${off === RECUP ? recup() : ''}
-      <div class="${list.length || !ask ? 'pair' : 'stack'}" style="margin-top:${list.length || ask ? 10 : 24}px">${list.length || !ask ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? `<button class="btn" data-act="present">${off === HOLIDAY ? 'Compter comme jour normal' : 'Retirer l’absence'}</button>` : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
+      + `${hero([d], state)}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : ask ? quick(d) : ''}
+      <div class="${list.length || !ask ? 'pair' : 'stack'}" style="margin-top:${list.length || ask ? 10 : 24}px">${list.length || !ask ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? `<button class="btn" data-act="present">${off === HOLIDAY ? 'Compter comme jour normal' : 'Retirer l’absence'}</button>` : '<button class="btn" data-act="off">Noter une absence</button>'}</div>${recup()}`;
   },
   semaine() {
     const a = monday(day()), b = add(a, 6), same = a.slice(0, 7) === b.slice(0, 7);
@@ -476,5 +474,12 @@ addEventListener('hashchange', route);
 localStorage.removeItem('heures.timer'); localStorage.removeItem('heures.theme'); // restes de l'ancien pointage et du choix des couleurs
 load(); route();
 navigator.storage?.persist?.();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  let stale = false; // nouvelle version prête : on recharge, mais jamais pendant une saisie
+  const refresh = () => { if (stale && !sheet.open && !document.activeElement?.matches('input, select') && page !== 'reglages') location.reload(); };
+  if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { stale = true; refresh(); });
+  document.addEventListener('visibilitychange', refresh);
+  addEventListener('hashchange', refresh);
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
 }
