@@ -77,3 +77,8 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 #toast{position:fixed;inset:auto 16px calc(var(--bar) + 12px);max-width:480px;margin:auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:6px 16px;min-height:50px;display:flex;align-items:center;justify-content:space-between;gap:14px;font-weight:600;z-index:9;visibility:hidden}
 #toast.on{visibility:visible}
 #toast button{text-decoration:underline;text-underline-offset:3px;min-height:44px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chips:empty{display:none}
+.chips button{flex:1 1 64px;min-height:46px;border-radius:12px;background:var(--track);font-weight:650;font-variant-numeric:tabular-nums}
+.chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.times{margin-bottom:6px}

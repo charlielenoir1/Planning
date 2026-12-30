@@ -9,8 +9,9 @@ const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dima
 const OFF = ['Congé', 'Férié', 'Maladie', 'Autre'];
 const EPOCH = '0000-01-01';
 // sessions : { id, date, start, end, pause, note }, heures en « HH:MM » ; une fin avant le début tombe le lendemain
+// presets : heures proposées en boutons sous Début et Fin, et pause habituelle en minutes
 // off : { date: motif } ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
-const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }] });
+const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 } });
 let data, byDay, first;
 function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
@@ -30,6 +31,8 @@ function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde
     if (pause < span(s)) out.sessions.push({ id: String(s.id || uid()), date: s.date, start: s.start, end: s.end, pause, note: String(s.note || '') });
   }
   for (const [k, v] of Object.entries(d.off || {})) if (isDate(k)) out.off[k] = String(v);
+  for (const k of ['start', 'end']) if (Array.isArray(d.presets?.[k])) out.presets[k] = d.presets[k].filter(isTime).slice(0, 4);
+  if (d.presets?.pause >= 0 && d.presets.pause <= 600) out.presets.pause = Math.round(d.presets.pause);
   const plans = (Array.isArray(d.plans) ? d.plans : []).filter(p => p && typeof p.from === 'string' && Array.isArray(p.days) && p.days.length === 7 && p.days.every(n => n >= 0 && n <= 1440));
   if (plans.some(p => p.from === EPOCH)) out.plans = plans.sort((a, b) => a.from.localeCompare(b.from));
   return out;
@@ -108,12 +111,17 @@ function band(d) {
 }
 function usual(d) { // reprend le créneau de même rang (matin, après-midi…) du dernier jour saisi avant d
   const list = byDay.get(d) || [], n = list.length, prev = data.sessions.findLast(s => s.date < d), s = prev && byDay.get(prev.date)[n], end = list.at(-1)?.end;
-  if (s && !(end > s.start)) return { start: s.start, end: s.end, pause: s.pause };
-  return n ? { start: end, end: '', pause: 0 } : { start: '09:00', end: '17:00', pause: 60 };
+  if (s && !(end > s.start)) return { start: s.start, end: s.end, pause: n ? s.pause : data.presets.pause };
+  return n ? { start: end, end: '', pause: 0 } : { start: data.presets.start[0] || '09:00', end: data.presets.end[0] || '17:00', pause: data.presets.pause };
 }
+const chip = t => `${+t.slice(0, 2)}h${t.slice(3)}`;
+function times(s) { // champs Début et Fin, avec leurs heures habituelles à toucher
+  return `<div class="pair times">${[['start', 'Début'], ['end', 'Fin']].map(([k, name]) => `<div><label>${name}<input class="field" type="time" name="${k}" value="${s[k]}"></label><div class="chips">${data.presets[k].map(t => `<button type="button" data-act="preset" data-for="${k}" data-time="${t}" aria-label="${name} à ${chip(t)}" aria-pressed="${t === s[k]}">${chip(t)}</button>`).join('')}</div></div>`).join('')}</div>`;
+}
+function press(form) { for (const b of form.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', form.elements[b.dataset.for].value === b.dataset.time); }
 function quick(d) {
   const s = usual(d);
-  return `<form id="quick" class="stack" novalidate><div class="pair"><label>Début<input class="field" type="time" name="start" value="${s.start}"></label><label>Fin<input class="field" type="time" name="end" value="${s.end}"></label></div>
+  return `<form id="quick" class="stack" novalidate>${times(s)}
     <div class="pair save"><label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label><button class="btn hot">Enregistrer</button></div><p class="err" role="alert"></p></form>`;
 }
 const screens = {
@@ -152,6 +160,10 @@ const screens = {
       <div class="week">${DAYS.map((d, i) => `<label><span class="day" style="display:block">${d}</span><input class="field" name="d${i}" autocomplete="off" value="${p[i] ? fmt(p[i]) : 0}"></label>`).join('')}<strong>Total</strong><strong class="num" id="sum" style="text-align:right;padding-right:14px">${fmt(p.reduce((x, y) => x + y, 0))}</strong></div>
       <label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>
       <p class="err" role="alert"></p><button class="btn hot">Enregistrer les heures prévues</button></form>
+      <h2>Horaires habituels</h2><form id="presets" class="stack" novalidate><p class="soft">Les boutons proposés sous Début et Fin, et la pause déjà remplie. Sépare les heures par une virgule, quatre au plus.</p>
+      <div class="pair"><label>Début<input class="field" name="start" autocomplete="off" value="${data.presets.start.map(chip).join(', ')}"></label><label>Fin<input class="field" name="end" autocomplete="off" value="${data.presets.end.map(chip).join(', ')}"></label></div>
+      <label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
+      <p class="err" role="alert"></p><button class="btn">Enregistrer les horaires habituels</button></form>
       <h2>Exporter</h2><div class="stack"><p class="soft">Un tableau de tous tes créneaux et absences, à ouvrir dans Excel ou Numbers.</p><button class="btn" data-act="csv">Exporter le tableau</button></div>
       <h2>Sauvegarde</h2><div class="stack"><p class="soft">Tes heures n’existent que sur cet appareil. ${at ? `Dernière sauvegarde le ${new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aucune sauvegarde pour l’instant.'}</p><button class="btn" data-act="backup">Sauvegarder</button><button class="btn" data-act="restore">Restaurer une sauvegarde</button><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   }
@@ -184,13 +196,14 @@ function open(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal()
 function slotSheet(s, kind, title) { // kind : new ou edit
   editing = { kind, id: s.id };
   open(`<form id="slot" class="stack" novalidate><h1 id="sheet-title">${title}</h1><label>Date<input class="field" type="date" name="date" value="${s.date}"></label>
-    <div class="pair"><label>Début<input class="field" type="time" name="start" value="${s.start}"></label><label>Fin<input class="field" type="time" name="end" value="${s.end}"></label></div>
+    ${times(s)}
     <label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label>
     <label>Note<input class="field" name="note" maxlength="200" value="${esc(s.note)}" placeholder="Client, projet, lieu…"></label>
     <p class="err" role="alert"></p><button class="btn hot">Enregistrer</button>
     <div class="pair">${kind === 'new' ? '' : `<button type="button" class="btn" data-act="remove">Supprimer</button>`}<button type="button" class="btn" data-act="close"${kind === 'new' ? ' style="grid-column:span 2"' : ''}>Annuler</button></div></form>`);
 }
 const acts = {
+  preset(b) { b.form.elements[b.dataset.for].value = b.dataset.time; press(b.form); },
   new() {
     const d = day();
     slotSheet({ id: uid(), date: d, note: '', ...usual(d) }, 'new', 'Nouveau créneau');
@@ -253,6 +266,17 @@ const forms = {
     for (const d of days) data.off[d] = f.why.value;
     sheet.close(); save(); toast(days.length > 1 ? `${days.length} jours d’absence notés` : 'Absence notée');
   },
+  presets(f, fail) {
+    const out = { pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) };
+    if (!(out.pause >= 0 && out.pause <= 600)) { f.pause.focus(); return fail('La pause doit être un nombre de minutes, 600 au plus.'); }
+    for (const k of ['start', 'end']) {
+      const all = f[k].value.split(/[,;\s]+/).filter(Boolean).map(v => { const m = v.match(/^(\d{1,2})(?:[h:](\d{2})?)?$/i); return m ? pad(+m[1]) + ':' + (m[2] || '00') : v; }), bad = all.find(t => !isTime(t));
+      if (bad) { f[k].focus(); return fail(`Heure illisible : ${bad}. Écris par exemple 6h45, 7h45.`); }
+      if (new Set(all).size > 4) { f[k].focus(); return fail('Quatre heures au plus par champ.'); }
+      out[k] = [...new Set(all)].sort();
+    }
+    data.presets = out; save(); toast('Horaires habituels enregistrés');
+  },
   plan(f, fail) {
     const days = DAYS.map((_, i) => parse(f['d' + i].value)), bad = days.findIndex(isNaN);
     if (bad >= 0) { f['d' + bad].focus(); return fail(`Durée illisible pour ${DAYS[bad]}. Écris par exemple 7h30.`); }
@@ -273,6 +297,7 @@ document.addEventListener('submit', e => {
   forms[e.target.id](e.target.elements, t => { err.textContent = t; });
 });
 document.addEventListener('input', e => {
+  if (e.target.type === 'time') press(e.target.form);
   if (e.target.form?.id !== 'plan') return;
   const n = DAYS.reduce((t, _, i) => t + parse(e.target.form.elements['d' + i].value), 0);
   $('#sum').textContent = isNaN(n) ? '–' : fmt(n);
