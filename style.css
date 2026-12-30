@@ -93,3 +93,5 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .money{line-height:1.3;white-space:nowrap;text-align:right}
 .money b{font-size:18px;font-weight:700}
 .extras{margin-top:2px}
+.cal td a .off{margin-right:-4px;letter-spacing:-.045em}
+@media(max-width:350px){.cal td a .off{font-size:10px}}
