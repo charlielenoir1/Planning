@@ -94,8 +94,8 @@ const label = d => offOf(d) === HOLIDAY && holiday(d) ? `Férié (${holiday(d)})
 /* ---------- Calculs ---------- */
 const base = d => data.plans.findLast(p => p.from <= d).days[wd(d)];
 const present = d => (byDay.get(d) || []).reduce((n, s) => n + len(s), 0);
-const credited = d => offOf(d) === PAID || offOf(d) === HOLIDAY;
-const leave = d => credited(d) && !(auto(d) && d > today()) ? Math.max(0, base(d) - present(d)) : 0; // congé payé ou férié : complète la journée jusqu'aux heures prévues ; un férié à venir n'est compté que le jour venu
+const credited = d => [PAID, RECUP, HOLIDAY].includes(offOf(d));
+const leave = d => credited(d) && !(auto(d) && d > today()) ? Math.max(0, base(d) - present(d)) : 0; // congé payé, récup ou férié : complète la journée jusqu'aux heures prévues ; un férié à venir n'est compté que le jour venu
 const weekly = d => offOf(d) === HOLIDAY ? present(d) : present(d) + leave(d); // heures qui rapprochent des 35 h : pas les fériés chômés
 const worked = d => present(d) + leave(d);
 const planned = d => offOf(d) && !credited(d) ? 0 : base(d);
@@ -107,8 +107,8 @@ function split(d, m) { // m minutes travaillées le jour d, réparties en [norma
 }
 const pay = (d, m) => { const [n, q, h] = split(d, m); return (n + q * 1.25 + h * 1.5) * rateOn(d) / 60; };
 const doubled = d => offOf(d) === HOLIDAY ? present(d) : 0;
-const dueFor = d => pay(d, weekly(d)) + (worked(d) - weekly(d) + doubled(d)) * rateOn(d) / 60; // férié : heures chômées au taux normal, heures travaillées payées une fois de plus
-const recupNeed = d => offOf(d) === RECUP ? Math.max(0, base(d) - present(d)) : 0; // minutes de récup prises ce jour-là, payées au taux normal
+const earned = d => pay(d, weekly(d)) + (worked(d) - weekly(d) + doubled(d)) * rateOn(d) / 60; // férié : heures chômées au taux normal, heures travaillées payées une fois de plus
+const recupNeed = d => offOf(d) === RECUP ? leave(d) : 0; // minutes de récup prises ce jour-là
 const weekOf = m => range(m, add(m, 6));
 function convert() { // ancien compteur, rempli par les heures supplémentaires : on garde le total atteint
   const { start, bank } = data.old;
@@ -129,7 +129,6 @@ const setBalance = (k, n) => { data[k] = { n: n + USED[k](today()), from: today(
 const inDays = n => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 }).replace('-', '−')}\u00a0j`;
 const SHOW = { recup: m => amount(m), cp: n => inDays(n) };
 const amount = m => m < 0 ? signed(m) : m ? fmt(m) : '0\u00a0h';
-const earned = d => dueFor(d) + (d <= today() ? recupNeed(d) : 0) * rateOn(d) / 60;
 function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est pas saisi est estimé
   const keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
   return { net, gross: euros(net ? sum / keep : sum), after: euros(net ? sum : sum * keep) };
@@ -228,7 +227,7 @@ function preview(form) {
 const screens = {
   jour() {
     const d = day(), t = today(), w = worked(d), p = planned(d), off = offOf(d), left = p - w, list = byDay.get(d) || [], ask = p && !off;
-    let state = doubled(d) ? `${label(d)} travaillé, payé double${leave(d) ? `, ${fmt(leave(d))} comptées en plus` : ''}` : leave(d) ? `${label(d)}, ${fmt(leave(d))} comptées` : auto(d) && p ? `${label(d)}, ${fmt(p)} seront comptées` : recupNeed(d) ? `Récup payée${data.recup && d >= data.recup.from ? `, ${fmt(recupNeed(d))} ${d > t ? 'seront ' : ''}retirées du compteur` : ''}` : p ? `sur ${fmt(p)} prévues` : off ? `${esc(label(d))}, aucune heure prévue` : 'Aucune heure prévue';
+    let state = doubled(d) ? `${label(d)} travaillé, payé double${leave(d) ? `, ${fmt(leave(d))} comptées en plus` : ''}` : leave(d) ? `${label(d)}, ${fmt(leave(d))} comptées${recupNeed(d) && data.recup && d >= data.recup.from ? (d > t ? ', à retirer du compteur' : ' et retirées du compteur') : ''}` : auto(d) && p ? `${label(d)}, ${fmt(p)} seront comptées` : p ? `sur ${fmt(p)} prévues` : off ? `${esc(label(d))}, aucune heure prévue` : 'Aucune heure prévue';
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0 && !off) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
@@ -261,7 +260,7 @@ const screens = {
       <div class="week">${DAYS.map((d, i) => `<label><span class="day" style="display:block">${d}</span><input class="field" name="d${i}" autocomplete="off" value="${p[i] ? fmt(p[i]) : 0}"></label>`).join('')}<strong>Total</strong><strong class="num" id="sum" style="text-align:right;padding-right:14px">${fmt(p.reduce((x, y) => x + y, 0))}</strong></div>
       <label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>
       <p class="err" role="alert"></p><button class="btn hot">Enregistrer les heures prévues</button></form>
-      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes, en brut et en net. Chaque semaine, les heures sont majorées de 25 % de la 36e à la 43e, puis de 50 % au-delà. Les congés payés comptent dans ce calcul, pas les jours fériés non travaillés. Les heures travaillées un jour férié sont payées double. Un jour de récup est payé normalement.</p>
+      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes, en brut et en net. Chaque semaine, les heures sont majorées de 25 % de la 36e à la 43e, puis de 50 % au-delà. Les congés payés et la récup comptent dans ce calcul, pas les jours fériés non travaillés. Les heures travaillées un jour férié sont payées double.</p>
       <label>Euros par heure<input class="field" name="rate" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,50" value="${rateOn(today()) ? String(rateOn(today())).replace('.', ',') : ''}"></label>
       <div class="pair"><label>Ce taux est<select class="field" name="kind"><option value="brut">Brut</option><option value="net"${data.pay.kind === 'net' ? ' selected' : ''}>Net</option></select></label><label>Cotisations, en %<input class="field" name="charges" inputmode="decimal" autocomplete="off" value="${String(data.pay.charges).replace('.', ',')}"></label></div>
       <p class="soft small">Les cotisations sont la part retirée du brut pour obtenir le net, souvent autour de 22 % pour un salarié non cadre. Ta fiche de paie permet de l’ajuster.</p>
@@ -333,7 +332,7 @@ const acts = {
     data.sessions = data.sessions.filter(x => x !== s); save();
     toast('Créneau supprimé', () => { data.sessions.push(s); save(); });
   },
-  off() { const d = day(); open(`<form id="away" class="stack" novalidate><h1 id="sheet-title">Noter une absence</h1><p class="soft">Un congé payé ou un jour férié compte tes heures prévues. Une récup est payée normalement et retirée de ton compteur de récup. Les autres absences ne comptent rien. Sur plusieurs jours, les fériés du calendrier restent fériés.</p><label>Motif<select class="field" name="why">${OFF.map(o => `<option>${o}</option>`).join('')}</select></label><div class="pair"><label>Du<input class="field" type="date" name="from" value="${d}"></label><label>Au<input class="field" type="date" name="to" value="${d}"></label></div><p class="err" role="alert"></p><button class="btn hot">Enregistrer</button><button type="button" class="btn" data-act="close">Annuler</button></form>`); },
+  off() { const d = day(); open(`<form id="away" class="stack" novalidate><h1 id="sheet-title">Noter une absence</h1><p class="soft">Un congé payé, une récup ou un jour férié compte tes heures prévues. La récup et les congés payés sont retirés de leur compteur. Les autres absences ne comptent rien. Sur plusieurs jours, les fériés du calendrier restent fériés.</p><label>Motif<select class="field" name="why">${OFF.map(o => `<option>${o}</option>`).join('')}</select></label><div class="pair"><label>Du<input class="field" type="date" name="from" value="${d}"></label><label>Au<input class="field" type="date" name="to" value="${d}"></label></div><p class="err" role="alert"></p><button class="btn hot">Enregistrer</button><button type="button" class="btn" data-act="close">Annuler</button></form>`); },
   present() {
     const d = day(), had = Object.hasOwn(data.off, d), was = data.off[d], normal = offOf(d) === HOLIDAY && holiday(d);
     if (normal) data.off[d] = ''; else delete data.off[d];
