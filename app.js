@@ -109,7 +109,8 @@ function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est 
 }
 function hero(days, sub) { // heures en grand, montants à droite ; « ≈ » marque celui qui est estimé
   const w = total(days, worked), sum = total(days, earned), { net, gross, after } = both(sum);
-  return `<div class="hero"><p class="big">${w ? fmt(w) : '0\u00a0h'}</p>${sum ? `<div class="money num"><p>${net ? '≈\u00a0' : ''}<b class="gross">${gross}</b> brut</p><p>${net ? '' : '≈\u00a0'}<b class="net">${after}</b> net</p></div>` : ''}</div><p class="soft">${sub}</p>${sum ? extras(days) : ''}`;
+  const text = w ? fmt(w) : '0\u00a0h', size = text.length > 8 ? ' longer' : text.length > 6 ? ' long' : ''; // un long total rétrécit pour laisser la place aux montants
+  return `<div class="hero"><p class="big${size}">${text}</p>${sum ? `<div class="money num"><p>${net ? '≈\u00a0' : ''}<b class="gross">${gross}</b> brut</p><p>${net ? '' : '≈\u00a0'}<b class="net">${after}</b> net</p></div>` : ''}</div><p class="soft">${sub}</p>${sum ? extras(days) : ''}`;
 }
 function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
   const sum = days.map(d => [...split(d, weekly(d)), doubled(d)]).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0, 0]);
