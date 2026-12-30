@@ -290,6 +290,8 @@ const screens = {
       <div class="pair"><label>Début par défaut<input class="field" type="time" name="from" value="${data.presets.from}"></label><label>Fin par défaut<input class="field" type="time" name="to" value="${data.presets.to}"></label></div>
       <label>Pause par défaut, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
       <p class="err" role="alert"></p><button class="btn">Enregistrer les horaires habituels</button></form>
+      <h2>Rappel</h2><div class="stack"><p class="soft">Ton iPhone te rappelle de noter tes heures à 19 h, du lundi au vendredi. Le rappel s’ajoute dans l’app Calendrier, où tu peux changer l’heure ou le supprimer.</p>
+      <a class="btn" href="rappel.ics" target="_blank" rel="noopener">Ajouter le rappel</a><p class="soft">Si rien ne s’ouvre, copie le lien et colle-le dans Safari.</p><button class="btn" data-act="link">Copier le lien</button></div>
       <h2>Exporter</h2><div class="stack"><p class="soft">Un tableau de tous tes créneaux et absences, à ouvrir dans Excel ou Numbers.</p><button class="btn" data-act="csv">Exporter le tableau</button></div>
       <h2>Sauvegarde</h2><div class="stack"><p class="soft">Tes heures n’existent que sur cet appareil. ${at ? `Dernière sauvegarde le ${new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aucune sauvegarde pour l’instant.'}</p><button class="btn" data-act="backup">Sauvegarder</button><button class="btn" data-act="restore">Restaurer une sauvegarde</button><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   }
@@ -351,6 +353,11 @@ const acts = {
     const m = monday(day()), max = overtime(m), now = Math.min(data.bank[m] || max, max);
     open(`<form id="bank" class="stack" novalidate><h1 id="sheet-title">Mettre en récup</h1><p class="soft">Tu as ${fmt(max)} supplémentaires cette semaine. Celles mises en récup ne sont pas payées cette semaine : elles vont au compteur, majoration comprise. Écris 0 pour tout faire payer.</p>
       <label>Heures à mettre en récup<input class="field" name="hours" autocomplete="off" value="${fmt(now)}"></label><p id="gain" class="num">${fmt(gainOf(m, now))} au compteur</p><p class="err" role="alert"></p><button class="btn hot">Enregistrer</button><button type="button" class="btn" data-act="close">Annuler</button></form>`);
+  },
+  link() {
+    const url = new URL('rappel.ics', location.href).href;
+    const failed = () => toast('Copie impossible. Appuie longtemps sur « Ajouter le rappel ».');
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => toast('Lien copié'), failed); else failed();
   },
   close() { sheet.close(); },
   undo() { const f = undo; $('#toast').classList.remove('on'); undo = null; f?.(); },

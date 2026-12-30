@@ -1,6 +1,6 @@
 // Copie locale d'abord : l'app s'ouvre sans réseau. Changer APP à chaque version publiée.
 // Le cache est partagé avec la cinémathèque (même domaine) : ne toucher qu'aux noms « heures- ».
-const APP = 'heures-v22';
+const APP = 'heures-v23';
 const SHELL = ['./', 'style.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'fonts/bricolage.woff2'];
 self.addEventListener('install', e => e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
@@ -14,6 +14,7 @@ async function refill(c, req) { // la cinémathèque efface les caches des autre
 }
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.url.endsWith('.ics')) return; // le rappel doit s'ouvrir dans le calendrier, pas dans l'app
   e.respondWith((async () => {
     const c = await caches.open(APP);
     return await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true }) || refill(c, e.request);
