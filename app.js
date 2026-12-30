@@ -12,10 +12,9 @@ const EPOCH = '0000-01-01';
 // presets : heures proposées en boutons sous Début et Fin, horaires remplis d'avance (from, to) et pause habituelle en minutes
 // rates : taux horaires en euros, valables à partir de « from » comme les plans
 // pay : nature du taux saisi (brut ou net) et cotisations salariales en %, pour passer de l'un à l'autre
-// bank : { lundi: minutes supplémentaires mises en récup cette semaine-là } ; recupStart : compteur de récup au départ, en minutes
-// cp : { days, on } : solde de congés payés en jours, tel qu'il était à la fin du jour « on »
+// recup (en minutes) et cp (en jours) : { n, from } ; n saisi à la main, valable au début du jour « from ». Les jours pris depuis en sont déduits
 // off : { date: motif }, motif vide pour un férié à compter comme un jour normal ; holidays : alsace, france ou non ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
-const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], from: '07:45', to: '15:30', pause: 45 }, rates: [], pay: { kind: 'brut', charges: 22 }, holidays: 'alsace', bank: {}, recupStart: 0, cp: null });
+const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], from: '07:45', to: '15:30', pause: 45 }, rates: [], pay: { kind: 'brut', charges: 22 }, holidays: 'alsace', recup: null, cp: null });
 let data, byDay, first;
 function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
@@ -23,6 +22,7 @@ function index() {
   data.sessions.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
   for (const s of data.sessions) { if (!byDay.has(s.date)) byDay.set(s.date, []); byDay.get(s.date).push(s); }
   first = [...byDay.keys(), ...Object.keys(data.off).filter(d => data.off[d])].sort()[0] || '';
+  if (data.old) convert();
 }
 function save() { index(); write('heures.data', data); render(); }
 const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(noon(d)) && iso(noon(d)) === d, isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
@@ -42,9 +42,9 @@ function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde
   if (rates.some(x => x.from === EPOCH)) out.rates = rates.map(x => ({ from: x.from, rate: +x.rate })).sort((a, b) => a.from.localeCompare(b.from));
   if (d.pay?.kind === 'net') out.pay.kind = 'net';
   if (d.pay?.charges >= 0 && d.pay.charges <= 60) out.pay.charges = +d.pay.charges;
-  for (const [k, v] of Object.entries(d.bank || {})) if (isDate(k) && wd(k) === 0 && v > 0 && v <= 10080) out.bank[k] = Math.round(v);
-  if (Math.abs(d.recupStart) <= 60000) out.recupStart = Math.round(d.recupStart);
-  if (d.cp?.days >= 0 && d.cp.days <= 200 && isDate(d.cp.on)) out.cp = { days: +d.cp.days, on: d.cp.on };
+  for (const [k, max] of [['recup', 60000], ['cp', 400]]) if (d[k] && Math.abs(d[k].n) <= max && isDate(d[k].from)) out[k] = { n: +d[k].n, from: d[k].from };
+  if (d.cp?.days >= 0 && d.cp.days <= 200 && isDate(d.cp.on)) out.cp = { n: +d.cp.days, from: add(d.cp.on, 1) }; // ancien format
+  if (!out.recup && (d.recupStart || Object.keys(d.bank || {}).length)) out.old = { start: Math.round(+d.recupStart) || 0, bank: d.bank || {} }; // idem, converti par index()
   if (['alsace', 'france', 'non'].includes(d.holidays)) out.holidays = d.holidays;
   const plans = (Array.isArray(d.plans) ? d.plans : []).filter(p => p && typeof p.from === 'string' && Array.isArray(p.days) && p.days.length === 7 && p.days.every(n => n >= 0 && n <= 1440));
   if (plans.some(p => p.from === EPOCH)) out.plans = plans.sort((a, b) => a.from.localeCompare(b.from));
@@ -109,31 +109,27 @@ const pay = (d, m) => { const [n, q, h] = split(d, m); return (n + q * 1.25 + h 
 const doubled = d => offOf(d) === HOLIDAY ? present(d) : 0;
 const dueFor = d => pay(d, weekly(d)) + (worked(d) - weekly(d) + doubled(d)) * rateOn(d) / 60; // férié : heures chômées au taux normal, heures travaillées payées une fois de plus
 const recupNeed = d => offOf(d) === RECUP ? Math.max(0, base(d) - present(d)) : 0; // minutes de récup prises ce jour-là, payées au taux normal
-function banked(d) { // part des heures supplémentaires du jour mise en récup : [minutes faites, minutes gagnées avec la majoration]
-  let left = data.bank[monday(d)] || 0;
-  if (!left) return [0, 0];
-  const week = range(monday(d), add(monday(d), 6)).map(x => [x, split(x, weekly(x))]), out = [0, 0];
-  for (const [tier, rate] of [[1, 1.25], [2, 1.5]]) for (const [x, parts] of week) { // d'abord les heures à +25 %
-    const take = Math.min(left, parts[tier]);
-    left -= take;
-    if (x === d) { out[0] += take; out[1] += take * rate; }
-  }
-  return out;
-}
 const weekOf = m => range(m, add(m, 6));
-const overtime = m => total(weekOf(m), d => { const [, q, h] = split(d, weekly(d)); return q + h; });
-function counter() { // compteur de récup à ce jour, en minutes
-  const gained = Object.keys(data.bank).reduce((n, m) => n + Math.round(total(weekOf(m), d => banked(d)[1])), 0);
-  return Math.round(data.recupStart + gained - total(Object.keys(data.off).filter(d => d <= today()), recupNeed));
+function convert() { // ancien compteur, rempli par les heures supplémentaires : on garde le total atteint
+  const { start, bank } = data.old;
+  delete data.old;
+  data.recup = { n: start, from: '1970-01-01' };
+  for (const [m, v] of Object.entries(bank)) if (isDate(m) && v > 0) {
+    const [q, h] = [1, 2].map(i => total(weekOf(m), d => split(d, weekly(d))[i])), n = Math.min(v, q + h);
+    data.recup.n += Math.round(Math.min(n, q) * 1.25 + Math.max(0, n - q) * 1.5);
+  }
 }
 const cpUsed = d => leave(d) && offOf(d) === PAID ? Math.max(.5, Math.round(leave(d) / base(d) * 2) / 2) : 0; // en jours, à la demi-journée
-function cpBalance() { // { left: jours restants à ce jour, ahead: jours déjà posés plus tard }
-  const t = today(), days = Object.keys(data.off).filter(d => d > data.cp.on);
-  return { left: data.cp.days - total(days.filter(d => d <= t), cpUsed), ahead: total(days.filter(d => d > t), cpUsed) };
+const USED = { recup: recupNeed, cp: cpUsed };
+function balance(k) { // { left: solde à ce jour, ahead: déjà posé plus tard }
+  const t = today(), { n, from } = data[k] || { n: 0, from: t }, days = data[k] ? Object.keys(data.off).filter(d => d >= from) : [];
+  return { left: n - total(days.filter(d => d <= t), USED[k]), ahead: total(days.filter(d => d > t), USED[k]) };
 }
+const setBalance = (k, n) => { data[k] = { n: n + USED[k](today()), from: today() }; }; // n : solde à cet instant
 const inDays = n => `${n.toLocaleString('fr-FR', { maximumFractionDigits: 2 }).replace('-', '−')}\u00a0j`;
+const SHOW = { recup: m => amount(m), cp: n => inDays(n) };
 const amount = m => m < 0 ? signed(m) : m ? fmt(m) : '0\u00a0h';
-const earned = d => dueFor(d) + ((d <= today() ? recupNeed(d) : 0) - banked(d)[1]) * rateOn(d) / 60;
+const earned = d => dueFor(d) + (d <= today() ? recupNeed(d) : 0) * rateOn(d) / 60;
 function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est pas saisi est estimé
   const keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
   return { net, gross: euros(net ? sum / keep : sum), after: euros(net ? sum : sum * keep) };
@@ -146,8 +142,7 @@ function hero(days, sub) { // heures en grand, montants à droite ; « ≈ » ma
 function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
   const sum = days.map(d => [...split(d, weekly(d)), doubled(d)]).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0, 0]);
   const parts = [[sum[1], '+25'], [sum[2], '+50'], [sum[3], '+100']].filter(x => x[0]).map(([m, p]) => `${fmt(m)} à ${p}\u00a0%`);
-  const [min, gain] = [0, 1].map(i => Math.round(total(days, d => banked(d)[i]))), note = min ? `<p class="soft small extras">${fmt(min)} mises en récup, soit ${fmt(gain)} au compteur</p>` : '';
-  return (parts.length ? `<p class="soft small extras">dont ${parts.join(', ').replace(/, ([^,]*)$/, ' et $1')}</p>` : '') + note;
+  return (parts.length ? `<p class="soft small extras">dont ${parts.join(', ').replace(/, ([^,]*)$/, ' et $1')}</p>` : '');
 }
 const euros = n => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const due = d => first && d < first ? 0 : planned(d); // rien n'est attendu avant le premier jour suivi
@@ -155,7 +150,7 @@ const total = (days, f) => days.reduce((n, d) => n + f(d), 0);
 function gap(a, b) { // écart entre travaillé et prévu ; null si rien n'est encore suivi sur la période
   const t = today(), from = first && first > a ? first : a, to = b > t ? t : b;
   if (!first || from > to) return null;
-  return total(range(from, to), d => { const g = worked(d) - planned(d); return (d === t ? Math.max(0, g) : g) - banked(d)[0]; }); // la journée en cours ne compte pas comme un retard
+  return total(range(from, to), d => { const g = worked(d) - planned(d); return d === t ? Math.max(0, g) : g; }); // la journée en cours ne compte pas comme un retard
 }
 function clash(s) { // créneau existant qui chevauche s, y compris la veille et le lendemain
   const at = x => { const o = Math.round((noon(x.date) - noon(s.date)) / 864e5) * 1440 + mins(x.start); return [o, o + span(x)]; };
@@ -187,15 +182,11 @@ function summary(a, b) {
   return `${hero(range(a, b), `sur ${fmt(total(range(a, b), due))} prévues`)}
   <dl class="sum"><dt>${current ? 'Écart à ce jour' : 'Écart'}</dt><dd class="num">${g === null ? '–' : signed(g)}</dd>${all === null ? '' : `<dt>Solde depuis le ${say(first, { day: 'numeric', month: 'short', year: 'numeric' })}</dt><dd class="num">${signed(all)}</dd>`}</dl>`;
 }
-function recup(m) { // compteurs de récup et de congés payés ; m : lundi de la semaine affichée, pour y mettre des heures
-  const extra = m ? overtime(m) : 0;
-  const cp = data.cp && cpBalance();
-  return `<div class="recup"><div><span class="soft small">Récup</span><strong class="num">${amount(counter())}</strong>${extra ? `<button class="btn" data-act="bank">${data.bank[m] ? 'Modifier' : 'Mettre en récup'}</button>` : ''}</div>
-    <div><span class="soft small">Congés payés</span>${cp ? `<strong class="num cp">${inDays(cp.left)}</strong>${cp.ahead ? `<span class="soft small">dont ${inDays(cp.ahead)} à venir</span>` : ''}` : '<a class="small" href="#reglages">Indiquer mon solde</a>'}</div></div>`;
-}
-function gainOf(m, min) { // minutes de récup obtenues pour min minutes supplémentaires de la semaine
-  const q = total(weekOf(m), d => split(d, weekly(d))[1]);
-  return Math.round(Math.min(min, q) * 1.25 + Math.max(0, min - q) * 1.5);
+function counters() { // compteurs de récup et de congés payés : remplis à la main, déduits tout seuls
+  return `<div class="recup">${[['recup', 'Récup'], ['cp', 'Congés payés']].map(([k, name]) => {
+    const { left, ahead } = balance(k);
+    return `<div><span class="soft small">${name}</span><strong class="num left-${k}">${SHOW[k](left)}</strong>${ahead ? `<span class="soft small">dont ${SHOW[k](ahead)} à venir</span>` : ''}<button class="btn" data-act="add" data-kind="${k}" aria-label="Ajouter : ${name}">Ajouter</button></div>`;
+  }).join('')}</div>`;
 }
 function bars(rows) { // rows : { href, name, sub, w, p, now, off }
   const max = Math.max(60, ...rows.map(r => Math.max(r.w, r.p)));
@@ -237,7 +228,7 @@ function preview(form) {
 const screens = {
   jour() {
     const d = day(), t = today(), w = worked(d), p = planned(d), off = offOf(d), left = p - w, list = byDay.get(d) || [], ask = p && !off;
-    let state = doubled(d) ? `${label(d)} travaillé, payé double${leave(d) ? `, ${fmt(leave(d))} comptées en plus` : ''}` : leave(d) ? `${label(d)}, ${fmt(leave(d))} comptées` : auto(d) && p ? `${label(d)}, ${fmt(p)} seront comptées` : recupNeed(d) ? `Récup payée, ${fmt(recupNeed(d))} ${d > t ? 'seront ' : ''}retirées du compteur` : p ? `sur ${fmt(p)} prévues` : off ? `${esc(label(d))}, aucune heure prévue` : 'Aucune heure prévue';
+    let state = doubled(d) ? `${label(d)} travaillé, payé double${leave(d) ? `, ${fmt(leave(d))} comptées en plus` : ''}` : leave(d) ? `${label(d)}, ${fmt(leave(d))} comptées` : auto(d) && p ? `${label(d)}, ${fmt(p)} seront comptées` : recupNeed(d) ? `Récup payée${data.recup && d >= data.recup.from ? `, ${fmt(recupNeed(d))} ${d > t ? 'seront ' : ''}retirées du compteur` : ''}` : p ? `sur ${fmt(p)} prévues` : off ? `${esc(label(d))}, aucune heure prévue` : 'Aucune heure prévue';
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0 && !off) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
@@ -247,7 +238,7 @@ const screens = {
   semaine() {
     const a = monday(day()), b = add(a, 6), same = a.slice(0, 7) === b.slice(0, 7);
     return head(`Semaine ${weekNo(a)}`, `${say(a, same ? { day: 'numeric' } : { day: 'numeric', month: 'long' })} – ${say(b, { day: 'numeric', month: 'long', year: 'numeric' })}`, add(a, -7), add(a, 7))
-      + summary(a, b) + recup(a) + bars(range(a, b).map(d => ({ href: '#jour/' + d, name: DAYS[wd(d)], sub: say(d, { day: 'numeric', month: 'short' }) + (credited(d) && worked(d) ? ' ' + offOf(d).toLowerCase() : ''), rest: leave(d) && !present(d), w: worked(d), p: due(d), now: d === today(), off: offOf(d) })));
+      + summary(a, b) + counters() + bars(range(a, b).map(d => ({ href: '#jour/' + d, name: DAYS[wd(d)], sub: say(d, { day: 'numeric', month: 'short' }) + (credited(d) && worked(d) ? ' ' + offOf(d).toLowerCase() : ''), rest: leave(d) && !present(d), w: worked(d), p: due(d), now: d === today(), off: offOf(d) })));
   },
   mois() {
     const a = monthStart(day()), b = monthEnd(a), t = today(), short = m => `${Math.floor(m / 60)}:${pad(m % 60)}`, rows = [];
@@ -255,12 +246,12 @@ const screens = {
       const days = range(m, add(m, 6)), sum = total(days.filter(d => d >= a && d <= b), worked);
       rows.push(`<tr>${days.map(d => { if (d < a || d > b) return '<td></td>'; const w = worked(d), off = offOf(d); return `<td><a href="#jour/${d}"${d === t ? ' class="now" aria-current="date"' : ''} aria-label="${esc(`${say(d, { weekday: 'long', day: 'numeric', month: 'long' })} : ${w ? fmt(w) + (credited(d) ? ', ' + label(d) : '') : label(d) || 'rien'}`)}">${+d.slice(8)}${w && credited(d) ? `<span class="off">${off === PAID ? 'CP' : off}</span>` : ''}${w ? `<b class="num">${short(w)}</b>` : off ? `<span class="off">${off === HOLIDAY || off === RECUP ? off : 'Abs.'}</span>` : ''}</a></td>`; }).join('')}<td class="wk"><a href="#semaine/${m}" aria-label="Semaine ${weekNo(m)} : ${fmt(sum)} ce mois-ci">S${weekNo(m)}<b class="num">${sum ? short(sum) : '–'}</b></a></td></tr>`);
     }
-    return head(say(a, { month: 'long', year: 'numeric' }), '', addMonths(a, -1), addMonths(a, 1)) + summary(a, b) + recup()
+    return head(say(a, { month: 'long', year: 'numeric' }), '', addMonths(a, -1), addMonths(a, 1)) + summary(a, b) + counters()
       + `<table class="cal"><thead><tr>${DAYS.map(d => `<th scope="col"><abbr title="${d}" style="text-decoration:none">${d[0].toUpperCase()}</abbr></th>`).join('')}<th scope="col" style="width:15%;text-align:right;padding-right:6px">Total</th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
   },
   annee() {
     const y = day().slice(0, 4), a = y + '-01-01', months = Array.from({ length: 12 }, (_, i) => `${y}-${pad(i + 1)}-01`);
-    return head(y, '', addMonths(a, -12), addMonths(a, 12)) + summary(a, y + '-12-31') + recup()
+    return head(y, '', addMonths(a, -12), addMonths(a, 12)) + summary(a, y + '-12-31') + counters()
       + bars(months.map(m => { const days = range(m, monthEnd(m)); return { href: '#mois/' + m, name: say(m, { month: 'long' }), w: total(days, worked), p: total(days, due), now: m === monthStart(today()) }; }));
   },
   reglages() {
@@ -276,12 +267,11 @@ const screens = {
       <p class="soft small">Les cotisations sont la part retirée du brut pour obtenir le net, souvent autour de 22 % pour un salarié non cadre. Ta fiche de paie permet de l’ajuster.</p>
       ${data.rates.length ? '<label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>' : ''}
       <p class="err" role="alert"></p><button class="btn">Enregistrer le taux horaire</button></form>
-      <h2>Congés payés</h2><form id="cp" class="stack" novalidate><p class="soft">Regarde le solde sur ta fiche de paie. Les congés payés notés à partir de demain en seront retirés. Quand tu en gagnes de nouveaux, mets le solde à jour ici.</p>
-      <label>Jours qu’il me reste aujourd’hui<input class="field" name="days" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,5" value="${data.cp ? String(+cpBalance().left.toFixed(2)).replace('.', ',') : ''}"></label>
-      <p class="err" role="alert"></p><button class="btn">Enregistrer le solde</button></form>
-      <h2>Récup</h2><form id="recup" class="stack" novalidate><p class="soft">Compteur actuel : <strong class="num">${amount(counter())}</strong>. Pour le remplir, ouvre une semaine avec des heures supplémentaires et touche « Mettre en récup ».</p>
-      <label>Heures déjà au compteur avant Planitaf<input class="field" name="start" autocomplete="off" placeholder="Par exemple 12h30" value="${data.recupStart ? fmt(data.recupStart) : ''}"></label>
-      <p class="err" role="alert"></p><button class="btn">Enregistrer le compteur</button></form>
+      <h2>Récup et congés payés</h2><p class="soft">Tu remplis ces compteurs toi-même, l’app n’y ajoute jamais rien. Elle retire seulement les absences prises à partir du jour où tu les remplis. Ici, tu peux corriger un solde ; pour en ajouter, utilise « Ajouter » dans Semaine.</p>
+      <form id="recup" class="stack" novalidate><label>Récup restante aujourd’hui<input class="field" name="n" autocomplete="off" placeholder="Par exemple 12h30" value="${data.recup ? amount(balance('recup').left) : ''}"></label>
+      <p class="err" role="alert"></p><button class="btn">Enregistrer la récup</button></form>
+      <form id="cp" class="stack" novalidate><label>Jours de congés restants aujourd’hui<input class="field" name="n" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,5" value="${data.cp ? String(+balance('cp').left.toFixed(2)).replace('.', ',') : ''}"></label>
+      <p class="err" role="alert"></p><button class="btn">Enregistrer les congés</button></form>
       <h2>Jours fériés</h2><form id="holidays" class="stack" novalidate><p class="soft">Ils sont remplis tout seuls. Si tu travailles un jour férié, ajoute simplement ton créneau : il est payé double.</p>
       <label>Calendrier<select class="field" name="region">${[['alsace', 'Alsace-Moselle (Vendredi saint et 26 décembre en plus)'], ['france', 'Reste de la France'], ['non', 'Ne pas les remplir']].map(([v, t]) => `<option value="${v}"${v === data.holidays ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <p class="err" role="alert"></p><button class="btn">Enregistrer le calendrier</button></form>
@@ -349,10 +339,10 @@ const acts = {
     if (normal) data.off[d] = ''; else delete data.off[d];
     save(); toast(normal ? 'Compté comme un jour normal' : 'Absence retirée', () => { if (had) data.off[d] = was; else delete data.off[d]; save(); });
   },
-  bank() {
-    const m = monday(day()), max = overtime(m), now = Math.min(data.bank[m] || max, max);
-    open(`<form id="bank" class="stack" novalidate><h1 id="sheet-title">Mettre en récup</h1><p class="soft">Tu as ${fmt(max)} supplémentaires cette semaine. Celles mises en récup ne sont pas payées cette semaine : elles vont au compteur, majoration comprise. Écris 0 pour tout faire payer.</p>
-      <label>Heures à mettre en récup<input class="field" name="hours" autocomplete="off" value="${fmt(now)}"></label><p id="gain" class="num">${fmt(gainOf(m, now))} au compteur</p><p class="err" role="alert"></p><button class="btn hot">Enregistrer</button><button type="button" class="btn" data-act="close">Annuler</button></form>`);
+  add(el) {
+    const k = el.dataset.kind, hours = k === 'recup';
+    open(`<form id="add" class="stack" novalidate><input type="hidden" name="kind" value="${k}"><h1 id="sheet-title">${hours ? 'Ajouter de la récup' : 'Ajouter des congés payés'}</h1><p class="soft">Solde actuel : <strong class="num">${SHOW[k](balance(k).left)}</strong></p>
+      <label>${hours ? 'Heures à ajouter' : 'Jours à ajouter'}<input class="field" name="n" ${hours ? '' : 'inputmode="decimal" '}autocomplete="off" placeholder="Par exemple ${hours ? '2h30' : '2,5'}"></label><p class="err" role="alert"></p><button class="btn hot">Ajouter</button><button type="button" class="btn" data-act="close">Annuler</button></form>`);
   },
   link() {
     const url = new URL('rappel.ics', location.href).href;
@@ -385,7 +375,29 @@ function parse(v, max = 1440) { // « 7 », « 7,5 », « 7h30 », « 7:30 », �
   else if ((m = v.match(/^(\d+)min$/))) n = +m[1]; else if (/^\d+(\.\d+)?$/.test(v)) n = Math.round(v * 60);
   return n <= max ? n : NaN;
 }
+const readers = { // saisie → nombre, ou une erreur
+  recup(v) { const n = parse(v, 60000); return isNaN(n) ? 'Durée illisible. Écris par exemple 2h30.' : n; },
+  cp(v) { v = v.replace(/\s|j(ours?)?\s*$/gi, '').replace(',', '.'); return /^\d+(\.\d{1,2})?$/.test(v) && +v <= 200 ? +v : 'Nombre de jours illisible. Écris par exemple 2,5.'; },
+};
+function correct(k, f, fail) {
+  if (!f.n.value.trim()) data[k] = null;
+  else {
+    const n = readers[k](f.n.value);
+    if (typeof n === 'string') return fail(n);
+    setBalance(k, n);
+  }
+  save(); toast(`${k === 'cp' ? 'Congés payés' : 'Récup'} : ${SHOW[k](balance(k).left)}`);
+}
 const forms = {
+  recup(f, fail) { correct('recup', f, fail); },
+  cp(f, fail) { correct('cp', f, fail); },
+  add(f, fail) {
+    const k = f.kind.value, n = f.n.value.trim() ? readers[k](f.n.value) : 0, old = data[k];
+    if (typeof n === 'string') return fail(n);
+    if (!n) return fail('Indique combien ajouter.');
+    if (old) data[k] = { ...old, n: old.n + n }; else setBalance(k, n);
+    sheet.close(); save(); toast(`Ajouté : ${SHOW[k](n)}`, () => { data[k] = old; save(); });
+  },
   slot(f, fail) {
     const s = { id: editing.id, date: f.date.value, start: f.start.value, end: f.end.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value), note: f.note.value.trim() }, e = check(s);
     if (e) return fail(e);
@@ -419,23 +431,6 @@ const forms = {
     save(); toast(rate ? 'Taux horaire enregistré' : 'Taux horaire retiré');
   },
   holidays(f) { data.holidays = f.region.value; save(); toast('Calendrier enregistré'); },
-  bank(f, fail) {
-    const m = monday(day()), max = overtime(m), n = parse(f.hours.value, max);
-    if (isNaN(n)) return fail(`Écris une durée entre 0 et ${fmt(max)}, par exemple 2h30.`);
-    if (n) data.bank[m] = n; else delete data.bank[m];
-    sheet.close(); save(); toast(n ? `Compteur de récup : ${amount(counter())}` : 'Heures supplémentaires payées');
-  },
-  cp(f, fail) {
-    const v = f.days.value.replace(/\s|j(ours?)?$/gi, '').replace(',', '.');
-    if (v && (!/^\d+(\.\d{1,2})?$/.test(v) || +v > 200)) return fail('Nombre de jours illisible. Écris par exemple 12,5.');
-    data.cp = v ? { days: +v, on: today() } : null;
-    save(); toast(v ? `Solde de congés payés : ${inDays(+v)}` : 'Solde de congés payés retiré');
-  },
-  recup(f, fail) {
-    const n = parse(f.start.value, 60000);
-    if (isNaN(n)) return fail('Durée illisible. Écris par exemple 12h30.');
-    data.recupStart = n; save(); toast(`Compteur de récup : ${amount(counter())}`);
-  },
   presets(f, fail) {
     const out = { from: f.from.value, to: f.to.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) };
     if (!isTime(out.from) || !isTime(out.to) || out.from === out.to) return fail('Indique un début et une fin par défaut différents.');
@@ -470,11 +465,6 @@ document.addEventListener('submit', e => {
 document.addEventListener('input', e => {
   if (e.target.type === 'time') press(e.target.form);
   preview(e.target.form);
-  if (e.target.form?.id === 'bank') {
-    e.target.form.querySelector('.err').textContent = '';
-    const m = monday(day()), n = parse(e.target.value, overtime(m));
-    $('#gain').textContent = isNaN(n) ? '' : `${amount(gainOf(m, n))} au compteur`;
-  }
   if (e.target.form?.id !== 'plan') return;
   const n = DAYS.reduce((t, _, i) => t + parse(e.target.form.elements['d' + i].value), 0);
   $('#sum').textContent = isNaN(n) ? '–' : fmt(n);

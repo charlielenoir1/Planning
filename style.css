@@ -99,5 +99,6 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .recup>div{padding:12px 14px;display:flex;flex-direction:column;align-items:flex-start}
 .recup>div+div{border-left:2px solid var(--bg)}
 .recup strong{font-size:23px;line-height:1.25}
-.recup a{font-weight:650;min-height:44px;display:flex;align-items:center;text-underline-offset:3px}
-.recup .btn{background:var(--bg);min-height:46px;width:100%;padding:6px;font-size:15px;margin-top:8px}
+.recup .btn{background:var(--bg);min-height:46px;width:100%;padding:6px;font-size:15px;margin-top:auto}
+.recup>div>:nth-last-child(2){margin-bottom:8px}
+p+#recup{margin-top:14px}#recup+#cp{margin-top:22px}
