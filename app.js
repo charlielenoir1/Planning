@@ -232,7 +232,7 @@ const screens = {
     else if (w && d === t && left > 0 && !off) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
       + `${hero([d], state)}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : ask ? quick(d) : ''}
-      <div class="${list.length || !ask ? 'pair' : 'stack'}" style="margin-top:${list.length || ask ? 10 : 24}px">${list.length || !ask ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? `<button class="btn" data-act="present">${off === HOLIDAY ? 'Compter comme jour normal' : 'Retirer l’absence'}</button>` : '<button class="btn" data-act="off">Noter une absence</button>'}</div>${recup()}`;
+      <div class="${list.length || !ask ? 'pair' : 'stack'}" style="margin-top:${list.length || ask ? 10 : 24}px">${list.length || !ask ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? `<button class="btn" data-act="present">${off === HOLIDAY ? 'Compter comme jour normal' : 'Retirer l’absence'}</button>` : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
     const a = monday(day()), b = add(a, 6), same = a.slice(0, 7) === b.slice(0, 7);
