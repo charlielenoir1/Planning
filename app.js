@@ -7,12 +7,12 @@ const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; 
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('Stockage plein : modification non enregistrée'); return false; } };
 const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const OFF = ['Congé', 'Férié', 'Maladie', 'Autre'];
-const EPOCH = '0000-01-01', LONG = 14 * 60; // au-delà de 14 h, le départ a sans doute été oublié
+const EPOCH = '0000-01-01';
 // sessions : { id, date, start, end, pause, note }, heures en « HH:MM » ; une fin avant le début tombe le lendemain
 // off : { date: motif } ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
 const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }] });
-let data, timer, byDay, first;
-function load() { data = clean(read('heures.data', null)) || blank(); timer = read('heures.timer', null); index(); }
+let data, byDay, first;
+function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
   byDay = new Map();
   data.sessions.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
@@ -20,7 +20,6 @@ function index() {
   first = [...byDay.keys(), ...Object.keys(data.off)].sort()[0] || '';
 }
 function save() { index(); write('heures.data', data); render(); }
-function saveTimer() { if (timer) write('heures.timer', timer); else localStorage.removeItem('heures.timer'); }
 const isDate = d => /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(noon(d)) && iso(noon(d)) === d, isTime = t => /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde importée, stockage abîmé)
   if (!d || !Array.isArray(d.sessions)) return null;
@@ -54,14 +53,10 @@ function span(s) { const n = mins(s.end) - mins(s.start); return n > 0 ? n : n +
 const len = s => span(s) - s.pause;
 const fmt = m => m < 60 ? `${m}\u00a0min` : `${Math.floor(m / 60)}\u00a0h${m % 60 ? '\u00a0' + pad(m % 60) : ''}`;
 const signed = m => (m > 0 ? '+' : m < 0 ? '−' : '') + (m ? fmt(Math.abs(m)) : '0\u00a0h');
-const clock = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- Calculs ---------- */
-const live = () => timer ? Math.max(0, Math.floor(((timer.since || Date.now()) - timer.start - timer.paused) / 6e4)) : 0;
-const now = () => Math.floor(Date.now() / 6e4) * 6e4; // pointages à la minute : la durée affichée est celle qui sera enregistrée
-const timerDay = () => timer ? iso(new Date(timer.start)) : '';
-const worked = d => (byDay.get(d) || []).reduce((n, s) => n + len(s), 0) + (d === timerDay() ? live() : 0);
+const worked = d => (byDay.get(d) || []).reduce((n, s) => n + len(s), 0);
 const planned = d => data.off[d] ? 0 : data.plans.findLast(p => p.from <= d).days[wd(d)];
 const due = d => first && d < first ? 0 : planned(d); // rien n'est attendu avant le premier jour suivi
 const total = (days, f) => days.reduce((n, d) => n + f(d), 0);
@@ -106,27 +101,30 @@ function bars(rows) { // rows : { href, name, sub, w, p, now, off }
 }
 function band(d) {
   const list = (byDay.get(d) || []).map(s => [mins(s.start), mins(s.start) + span(s)]);
-  if (d === timerDay()) { const a = mins(clock(timer.start)); list.push([a, a + Math.max(1, Math.floor(((timer.since || Date.now()) - timer.start) / 6e4)), 1]); }
   const from = Math.floor(Math.min(8 * 60, ...list.map(x => x[0])) / 120) * 2, to = Math.min(48, Math.ceil(Math.max(20 * 60, ...list.map(x => x[1])) / 120) * 2);
   const x = m => (m / 60 - from) / (to - from) * 100, by = to - from > 14 ? 4 : 2, ticks = [];
   for (let h = from; h <= to; h += by) ticks.push(`<span style="left:${x(h * 60)}%">${h % 24}\u00a0h</span>`);
-  return `<div class="band" aria-hidden="true"><div class="track">${list.map(([a, b, on]) => `<i${on ? ' class="live"' : ''} style="left:${x(a)}%;width:${x(b) - x(a)}%"></i>`).join('')}</div><div class="hours">${ticks.join('')}</div></div>`;
+  return `<div class="band" aria-hidden="true"><div class="track">${list.map(([a, b]) => `<i style="left:${x(a)}%;width:${x(b) - x(a)}%"></i>`).join('')}</div><div class="hours">${ticks.join('')}</div></div>`;
 }
-function punch() {
-  if (!timer) return `<div class="punch"><button class="btn hot wide" data-act="start">Pointer l’arrivée</button></div>`;
-  const since = `${timerDay() === today() ? '' : say(timerDay(), { weekday: 'long' }) + ' '}à ${clock(timer.start)}`, off = Math.round(timer.paused / 6e4);
-  return `<div class="punch"><p>${timer.since ? `En pause depuis ${clock(timer.since)}.` : `Au travail, arrivée ${since}.`}${off ? ` ${fmt(off)} de pause.` : ''} <button class="link" data-act="arrival">Corriger l’arrivée</button></p><div class="pair"><button class="btn" data-act="${timer.since ? 'resume' : 'pause'}">${timer.since ? 'Reprendre' : 'Pause'}</button><button class="btn hot" data-act="stop">Pointer le départ</button></div></div>`;
+function usual(d) { // reprend le créneau de même rang (matin, après-midi…) du dernier jour saisi avant d
+  const list = byDay.get(d) || [], n = list.length, prev = data.sessions.findLast(s => s.date < d), s = prev && byDay.get(prev.date)[n], end = list.at(-1)?.end;
+  if (s && !(end > s.start)) return { start: s.start, end: s.end, pause: s.pause };
+  return n ? { start: end, end: '', pause: 0 } : { start: '09:00', end: '17:00', pause: 60 };
+}
+function quick(d) {
+  const s = usual(d);
+  return `<form id="quick" class="stack" novalidate><div class="pair"><label>Début<input class="field" type="time" name="start" value="${s.start}"></label><label>Fin<input class="field" type="time" name="end" value="${s.end}"></label></div>
+    <div class="pair save"><label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label><button class="btn hot">Enregistrer</button></div><p class="err" role="alert"></p></form>`;
 }
 const screens = {
   jour() {
     const d = day(), t = today(), w = worked(d), p = planned(d), off = data.off[d], left = p - w, list = byDay.get(d) || [];
     let state = p ? `sur ${fmt(p)} prévues` : off ? `${esc(off)}, aucune heure prévue` : 'Aucune heure prévue';
     if (w && left < 0) state += `, ${signed(-left)}`;
-    else if (w && d === t && left > 0) state += `, encore ${fmt(left)}${timer && !timer.since && timerDay() === t ? ` (jusqu’à ${clock(Date.now() + left * 6e4)})` : ''}`;
+    else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${band(d)}${d === t ? punch() : ''}
-      <h2>Créneaux</h2><div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('') || `<p class="void">${d === timerDay() ? 'Le créneau en cours s’ajoutera ici à ton départ.' : d === t ? 'Pointe ton arrivée, ou ajoute un créneau à la main.' : 'Aucun créneau ce jour-là.'}</p>`}</div>
-      <div class="pair" style="margin-top:10px"><button class="btn" data-act="new">Ajouter un créneau</button>${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
+      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
     const a = monday(day()), b = add(a, 6), same = a.slice(0, 7) === b.slice(0, 7);
@@ -183,39 +181,23 @@ function toast(text, back) {
   toastTimer = setTimeout(() => { $('#toast').classList.remove('on'); undo = null; }, back ? 7000 : 3500);
 }
 function open(html) { sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); }
-function slotSheet(s, kind, title, error = '') { // kind : new, edit ou timer (pointage en cours à terminer)
+function slotSheet(s, kind, title) { // kind : new ou edit
   editing = { kind, id: s.id };
   open(`<form id="slot" class="stack" novalidate><h1 id="sheet-title">${title}</h1><label>Date<input class="field" type="date" name="date" value="${s.date}"></label>
     <div class="pair"><label>Début<input class="field" type="time" name="start" value="${s.start}"></label><label>Fin<input class="field" type="time" name="end" value="${s.end}"></label></div>
     <label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label>
     <label>Note<input class="field" name="note" maxlength="200" value="${esc(s.note)}" placeholder="Client, projet, lieu…"></label>
-    <p class="err" role="alert">${esc(error)}</p><button class="btn hot">Enregistrer</button>
-    <div class="pair">${kind === 'new' ? '' : `<button type="button" class="btn" data-act="remove">${kind === 'timer' ? 'Abandonner ce pointage' : 'Supprimer'}</button>`}<button type="button" class="btn" data-act="close"${kind === 'new' ? ' style="grid-column:span 2"' : ''}>Annuler</button></div></form>`);
+    <p class="err" role="alert"></p><button class="btn hot">Enregistrer</button>
+    <div class="pair">${kind === 'new' ? '' : `<button type="button" class="btn" data-act="remove">Supprimer</button>`}<button type="button" class="btn" data-act="close"${kind === 'new' ? ' style="grid-column:span 2"' : ''}>Annuler</button></div></form>`);
 }
-const finished = end => ({ id: uid(), date: timerDay(), start: clock(timer.start), end, pause: Math.round(timer.paused / 6e4), note: '' });
 const acts = {
-  start() { timer = { start: now(), paused: 0, since: null }; saveTimer(); render(); },
-  pause() { timer.since = now(); saveTimer(); render(); },
-  resume() { timer.paused += now() - timer.since; timer.since = null; saveTimer(); render(); },
-  stop() {
-    const until = timer.since || now(), s = finished(clock(until)); // un départ pendant la pause compte depuis le début de la pause
-    if (until - timer.start > LONG * 6e4) return slotSheet({ ...s, end: '' }, 'timer', 'Départ oublié ?', 'Ce pointage dure depuis plus de 14 heures. Indique l’heure de fin.');
-    if (s.start === s.end || s.pause >= span(s)) { const old = timer; timer = null; saveTimer(); render(); return toast('Moins d’une minute : rien n’est enregistré', () => { timer = old; saveTimer(); render(); }); }
-    const e = check(s);
-    if (e) return slotSheet(s, 'timer', 'Terminer le pointage', e);
-    const old = timer; data.sessions.push(s); timer = null; saveTimer(); save();
-    toast(`${fmt(len(s))} enregistrées`, () => { data.sessions = data.sessions.filter(x => x.id !== s.id); timer = old; saveTimer(); save(); });
-  },
-  arrival() { open(`<form id="arrive" class="stack" novalidate><h1 id="sheet-title">Corriger l’arrivée</h1><label>Heure d’arrivée<input class="field" type="time" name="start" value="${clock(timer.start)}"></label><p class="err" role="alert"></p><button class="btn hot">Enregistrer</button><button type="button" class="btn" data-act="close">Annuler</button></form>`); },
   new() {
-    const d = day(), list = byDay.get(d) || [], last = data.sessions.findLast(s => s.date < d); // journée vide : reprend les horaires du dernier jour saisi
-    const s = list.length ? { start: list.at(-1).end, end: '', pause: 0 } : last ? { start: last.start, end: last.end, pause: last.pause } : { start: '09:00', end: '', pause: 0 };
-    slotSheet({ id: uid(), date: d, note: '', ...s }, 'new', 'Nouveau créneau');
+    const d = day();
+    slotSheet({ id: uid(), date: d, note: '', ...usual(d) }, 'new', 'Nouveau créneau');
   },
   edit(b) { slotSheet(data.sessions.find(s => s.id === b.dataset.id), 'edit', 'Modifier le créneau'); },
   remove() {
     sheet.close();
-    if (editing.kind === 'timer') { const old = timer; timer = null; saveTimer(); render(); return toast('Pointage abandonné', () => { timer = old; saveTimer(); render(); }); }
     const s = data.sessions.find(x => x.id === editing.id);
     data.sessions = data.sessions.filter(x => x !== s); save();
     toast('Créneau supprimé', () => { data.sessions.push(s); save(); });
@@ -253,14 +235,13 @@ const forms = {
     const s = { id: editing.id, date: f.date.value, start: f.start.value, end: f.end.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value), note: f.note.value.trim() }, e = check(s);
     if (e) return fail(e);
     data.sessions = data.sessions.filter(x => x.id !== s.id); data.sessions.push(s);
-    if (editing.kind === 'timer') { timer = null; saveTimer(); }
     sheet.close(); save(); toast(`${fmt(len(s))} enregistrées`);
   },
-  arrive(f, fail) {
-    if (!isTime(f.start.value)) return fail('Indique une heure.');
-    const d = new Date(timer.start); d.setHours(+f.start.value.slice(0, 2), +f.start.value.slice(3), 0, 0);
-    if (d > (timer.since || Date.now()) - timer.paused) return fail('Cette heure est trop tardive pour ce pointage.');
-    timer.start = +d; saveTimer(); sheet.close(); render();
+  quick(f, fail) {
+    const s = { id: uid(), date: day(), start: f.start.value, end: f.end.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value), note: '' }, e = check(s);
+    if (e) return fail(e);
+    data.sessions.push(s); save();
+    toast(`${fmt(len(s))} enregistrées`, () => { data.sessions = data.sessions.filter(x => x.id !== s.id); save(); });
   },
   away(f, fail) {
     const a = f.from.value, b = f.to.value;
@@ -306,15 +287,15 @@ document.addEventListener('change', async e => {
   const old = data; data = next; save();
   toast(`${data.sessions.length} créneaux restaurés`, () => { data = old; save(); });
 });
-let minute = '';
-function tick() { // une minute de plus ou un nouveau jour : l'écran se met à jour, sauf pendant la saisie des réglages
-  const m = today() + clock(Date.now());
-  if (m !== minute && page !== 'reglages' && !document.hidden) { minute = m; render(); }
+let shown = today();
+function tick() { // nouveau jour : l'écran se met à jour, sauf pendant la saisie des réglages
+  if (today() !== shown && page !== 'reglages' && !document.hidden) { shown = today(); render(); }
 }
 setInterval(tick, 1000);
 document.addEventListener('visibilitychange', tick);
 addEventListener('storage', e => { if (!e.key || e.key.startsWith('heures.')) { load(); if (page !== 'reglages') render(); } });
 addEventListener('hashchange', route);
+localStorage.removeItem('heures.timer'); // reste de l'ancien pointage
 load(); route();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});

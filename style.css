@@ -24,7 +24,6 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .band{margin:22px 0 26px}
 .band .track{position:relative;height:44px;border-radius:8px;background:var(--track);overflow:hidden}
 .band i{position:absolute;inset-block:0;background:var(--ink);border-radius:4px;min-width:3px}
-.band i.live{background:var(--hot)}
 .hours{position:relative;height:20px;margin-top:5px;font-size:13px;color:var(--soft)}
 .hours span{position:absolute;transform:translateX(-50%);white-space:nowrap}
 .hours span:first-child{transform:none}.hours span:last-child{transform:translateX(-100%)}
@@ -32,17 +31,14 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .btn.hot{background:var(--hot);color:var(--on-hot)}
 .btn:active,.step a:active{opacity:.75}
 .wide{width:100%}
-.punch .hot{min-height:64px;font-size:19px}
-.punch .pair{grid-template-columns:2fr 3fr}
-.punch p{margin-bottom:12px}
+#quick{margin-top:24px}
+.save{align-items:end}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .stack{display:grid;gap:10px}
-.link{text-decoration:underline;text-underline-offset:3px;min-height:44px;font-weight:600}
 .list{background:var(--card);border-radius:14px;overflow:hidden}
 .list>*+*{border-top:1px solid var(--line)}
 .slot{width:100%;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;text-align:left;padding:13px 16px;min-height:58px}
 .slot strong{font-weight:650}.slot small{display:block;color:var(--soft);font-size:14px;overflow-wrap:anywhere}
-.void{padding:18px 16px;color:var(--soft)}
 .sum{display:grid;grid-template-columns:auto auto;justify-content:start;gap:4px 32px;margin:18px 0 24px}
 .sum dt{color:var(--soft);font-size:14px;grid-row:1}.sum dd{margin:0;font-size:21px;font-weight:650;white-space:nowrap}
 .bars a{display:grid;grid-template-columns:78px 1fr 72px;gap:12px;align-items:center;min-height:54px;padding:6px 14px;text-decoration:none}
