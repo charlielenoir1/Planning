@@ -9,11 +9,11 @@ const DAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dima
 const PAID = 'Congé payé', HOLIDAY = 'Férié', OFF = [PAID, HOLIDAY, 'Sans solde', 'Maladie', 'Autre'];
 const EPOCH = '0000-01-01';
 // sessions : { id, date, start, end, pause, note }, heures en « HH:MM » ; une fin avant le début tombe le lendemain
-// presets : heures proposées en boutons sous Début et Fin, et pause habituelle en minutes
+// presets : heures proposées en boutons sous Début et Fin, horaires remplis d'avance (from, to) et pause habituelle en minutes
 // rates : taux horaires en euros, valables à partir de « from » comme les plans
 // pay : nature du taux saisi (brut ou net) et cotisations salariales en %, pour passer de l'un à l'autre
 // off : { date: motif }, motif vide pour un férié à compter comme un jour normal ; holidays : alsace, france ou non ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
-const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 }, rates: [], pay: { kind: 'brut', charges: 22 }, holidays: 'alsace' });
+const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], from: '07:45', to: '15:30', pause: 45 }, rates: [], pay: { kind: 'brut', charges: 22 }, holidays: 'alsace' });
 let data, byDay, first;
 function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
@@ -34,6 +34,7 @@ function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde
   }
   for (const [k, v] of Object.entries(d.off || {})) if (isDate(k)) out.off[k] = String(v);
   for (const k of ['start', 'end']) if (Array.isArray(d.presets?.[k])) out.presets[k] = d.presets[k].filter(isTime).slice(0, 4);
+  if (isTime(d.presets?.from) && isTime(d.presets.to) && d.presets.from !== d.presets.to) Object.assign(out.presets, { from: d.presets.from, to: d.presets.to });
   if (d.presets?.pause >= 0 && d.presets.pause <= 600) out.presets.pause = Math.round(d.presets.pause);
   const rates = (Array.isArray(d.rates) ? d.rates : []).filter(x => x && typeof x.from === 'string' && x.rate >= 0 && x.rate <= 1000);
   if (rates.some(x => x.from === EPOCH)) out.rates = rates.map(x => ({ from: x.from, rate: +x.rate })).sort((a, b) => a.from.localeCompare(b.from));
@@ -164,10 +165,11 @@ function band(d) {
   for (let h = from; h <= to; h += by) ticks.push(`<span style="left:${x(h * 60)}%">${h % 24}\u00a0h</span>`);
   return `<div class="band" aria-hidden="true"><div class="track">${list.map(([a, b]) => `<i style="left:${x(a)}%;width:${x(b) - x(a)}%"></i>`).join('')}</div><div class="hours">${ticks.join('')}</div></div>`;
 }
-function usual(d) { // reprend le créneau de même rang (matin, après-midi…) du dernier jour saisi avant d
-  const list = byDay.get(d) || [], n = list.length, prev = data.sessions.findLast(s => s.date < d), s = prev && byDay.get(prev.date)[n], end = list.at(-1)?.end;
-  if (s && !(end > s.start)) return { start: s.start, end: s.end, pause: n ? s.pause : data.presets.pause };
-  return n ? { start: end, end: '', pause: 0 } : { start: data.presets.start[0] || '09:00', end: data.presets.end[0] || '17:00', pause: data.presets.pause };
+function usual(d) { // premier créneau : horaires par défaut ; suivants : créneau de même rang du dernier jour saisi avant d
+  const list = byDay.get(d) || [], n = list.length, { from, to, pause } = data.presets;
+  if (!n) return { start: from, end: to, pause };
+  const prev = data.sessions.findLast(s => s.date < d), s = prev && byDay.get(prev.date)[n], end = list.at(-1).end;
+  return s && end <= s.start ? { start: s.start, end: s.end, pause: s.pause } : { start: end, end: '', pause: 0 };
 }
 const chip = t => `${+t.slice(0, 2)}h${t.slice(3)}`;
 function times(s) { // champs Début et Fin, avec leurs heures habituelles à toucher
@@ -234,9 +236,10 @@ const screens = {
       <h2>Jours fériés</h2><form id="holidays" class="stack" novalidate><p class="soft">Ils sont remplis tout seuls. Si tu travailles un jour férié, ajoute simplement ton créneau : il est payé double.</p>
       <label>Calendrier<select class="field" name="region">${[['alsace', 'Alsace-Moselle (Vendredi saint et 26 décembre en plus)'], ['france', 'Reste de la France'], ['non', 'Ne pas les remplir']].map(([v, t]) => `<option value="${v}"${v === data.holidays ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <p class="err" role="alert"></p><button class="btn">Enregistrer le calendrier</button></form>
-      <h2>Horaires habituels</h2><form id="presets" class="stack" novalidate><p class="soft">Les boutons proposés sous Début et Fin, et la pause déjà remplie. Sépare les heures par une virgule, quatre au plus.</p>
+      <h2>Horaires habituels</h2><form id="presets" class="stack" novalidate><p class="soft">Les boutons proposés sous Début et Fin : sépare les heures par une virgule, quatre au plus. En dessous, ce qui est rempli d’avance chaque jour.</p>
       <div class="pair"><label>Début<input class="field" name="start" autocomplete="off" value="${data.presets.start.map(chip).join(', ')}"></label><label>Fin<input class="field" name="end" autocomplete="off" value="${data.presets.end.map(chip).join(', ')}"></label></div>
-      <label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
+      <div class="pair"><label>Début par défaut<input class="field" type="time" name="from" value="${data.presets.from}"></label><label>Fin par défaut<input class="field" type="time" name="to" value="${data.presets.to}"></label></div>
+      <label>Pause par défaut, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
       <p class="err" role="alert"></p><button class="btn">Enregistrer les horaires habituels</button></form>
       <h2>Exporter</h2><div class="stack"><p class="soft">Un tableau de tous tes créneaux et absences, à ouvrir dans Excel ou Numbers.</p><button class="btn" data-act="csv">Exporter le tableau</button></div>
       <h2>Sauvegarde</h2><div class="stack"><p class="soft">Tes heures n’existent que sur cet appareil. ${at ? `Dernière sauvegarde le ${new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aucune sauvegarde pour l’instant.'}</p><button class="btn" data-act="backup">Sauvegarder</button><button class="btn" data-act="restore">Restaurer une sauvegarde</button><input type="file" id="file" accept=".json,application/json" hidden></div>`;
@@ -356,7 +359,8 @@ const forms = {
   },
   holidays(f) { data.holidays = f.region.value; save(); toast('Calendrier enregistré'); },
   presets(f, fail) {
-    const out = { pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) };
+    const out = { from: f.from.value, to: f.to.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) };
+    if (!isTime(out.from) || !isTime(out.to) || out.from === out.to) return fail('Indique un début et une fin par défaut différents.');
     if (!(out.pause >= 0 && out.pause <= 600)) { f.pause.focus(); return fail('La pause doit être un nombre de minutes, 600 au plus.'); }
     for (const k of ['start', 'end']) {
       const all = f[k].value.split(/[,;\s]+/).filter(Boolean).map(v => { const m = v.match(/^(\d{1,2})(?:[h:](\d{2})?)?$/i); return m ? pad(+m[1]) + ':' + (m[2] || '00') : v; }), bad = all.find(t => !isTime(t));
