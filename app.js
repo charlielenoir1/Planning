@@ -307,7 +307,7 @@ const acts = {
     const rows = [...data.sessions.map(s => [s.date, DAYS[wd(s.date)], s.start, s.end, s.pause, (len(s) / 60).toFixed(2).replace('.', ','), s.note]), ...range(first, today()).filter(auto).concat(Object.keys(data.off).filter(d => data.off[d])).map(d => [d, label(d)]).map(([d, w]) => [d, DAYS[wd(d)], '', '', '', leave(d) ? (leave(d) / 60).toFixed(2).replace('.', ',') : '', w])].sort((a, b) => (a[0] + a[2]).localeCompare(b[0] + b[2]));
     give('\ufeff' + [['Date', 'Jour', 'Début', 'Fin', 'Pause (min)', 'Durée (h)', 'Note'], ...rows].map(r => r.map(cell).join(';')).join('\r\n'), `heures-${today()}.csv`, 'text/csv');
   },
-  async backup() { if (await give(JSON.stringify({ app: 'heures', version: 1, ...data }), `heures-sauvegarde-${today()}.json`, 'application/json')) { write('heures.saved', Date.now()); render(); } },
+  async backup() { if (await give(JSON.stringify({ app: 'heures', version: 1, ...data }), `planitaf-sauvegarde-${today()}.json`, 'application/json')) { write('heures.saved', Date.now()); render(); } },
   restore() { $('#file').click(); }
 };
 async function give(text, name, type) { // feuille de partage sur téléphone, téléchargement ailleurs
@@ -403,7 +403,7 @@ document.addEventListener('change', async e => {
   try { d = JSON.parse(await e.target.files[0].text()); } catch { /* traité juste après */ }
   e.target.value = '';
   const next = d?.app === 'heures' && clean(d);
-  if (!next) return toast('Ce fichier n’est pas une sauvegarde de tes heures');
+  if (!next) return toast('Ce fichier n’est pas une sauvegarde de Planitaf');
   const old = data; data = next; save();
   toast(`${data.sessions.length} créneaux restaurés`, () => { data = old; save(); });
 });

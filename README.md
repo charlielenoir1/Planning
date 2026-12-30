@@ -1,4 +1,4 @@
-# Mes heures
+# Planitaf
 
 Application web installable pour suivre ses heures de travail par jour, semaine, mois et année. HTML, CSS et JavaScript, sans étape de compilation.
 
