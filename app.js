@@ -242,7 +242,6 @@ const screens = {
       <div class="pair"><label>Début par défaut<input class="field" type="time" name="from" value="${data.presets.from}"></label><label>Fin par défaut<input class="field" type="time" name="to" value="${data.presets.to}"></label></div>
       <label>Pause par défaut, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
       <p class="err" role="alert"></p><button class="btn">Enregistrer les horaires habituels</button></form>
-      <h2>Apparence</h2><label>Couleurs<select class="field" id="theme">${[['clair', 'Claires'], ['sombre', 'Sombres'], ['auto', 'Comme le téléphone']].map(([v, t]) => `<option value="${v}"${v === (localStorage.getItem('heures.theme') || 'clair') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
       <h2>Exporter</h2><div class="stack"><p class="soft">Un tableau de tous tes créneaux et absences, à ouvrir dans Excel ou Numbers.</p><button class="btn" data-act="csv">Exporter le tableau</button></div>
       <h2>Sauvegarde</h2><div class="stack"><p class="soft">Tes heures n’existent que sur cet appareil. ${at ? `Dernière sauvegarde le ${new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}.` : 'Aucune sauvegarde pour l’instant.'}</p><button class="btn" data-act="backup">Sauvegarder</button><button class="btn" data-act="restore">Restaurer une sauvegarde</button><input type="file" id="file" accept=".json,application/json" hidden></div>`;
   }
@@ -399,7 +398,6 @@ document.addEventListener('input', e => {
   $('#sum').textContent = isNaN(n) ? '–' : fmt(n);
 });
 document.addEventListener('change', async e => {
-  if (e.target.id === 'theme') { try { localStorage.setItem('heures.theme', e.target.value); } catch { toast('Réglage non enregistré'); } applyTheme(); return; }
   if (e.target.id !== 'file' || !e.target.files[0]) return;
   let d = null;
   try { d = JSON.parse(await e.target.files[0].text()); } catch { /* traité juste après */ }
@@ -417,7 +415,7 @@ setInterval(tick, 1000);
 document.addEventListener('visibilitychange', tick);
 addEventListener('storage', e => { if (!e.key || e.key.startsWith('heures.')) { load(); if (page !== 'reglages') render(); } });
 addEventListener('hashchange', route);
-localStorage.removeItem('heures.timer'); // reste de l'ancien pointage
+localStorage.removeItem('heures.timer'); localStorage.removeItem('heures.theme'); // restes de l'ancien pointage et du choix des couleurs
 load(); route();
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
