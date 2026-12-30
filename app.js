@@ -65,7 +65,18 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const worked = d => (byDay.get(d) || []).reduce((n, s) => n + len(s), 0);
 const planned = d => data.off[d] ? 0 : data.plans.findLast(p => p.from <= d).days[wd(d)];
 const rateOn = d => data.rates.findLast(x => x.from <= d)?.rate || 0;
-const earned = d => worked(d) * rateOn(d) / 60;
+const TIER1 = 35 * 60, TIER2 = 43 * 60; // heures supplémentaires de la semaine : +25 % de la 36e à la 43e, +50 % ensuite
+function split(d, m) { // m minutes travaillées le jour d, réparties en [normales, +25 %, +50 %] selon ce qui précède dans la semaine
+  const a = total(range(monday(d), d).slice(0, -1), worked), b = a + m, upTo = x => Math.max(0, Math.min(b, x) - Math.min(a, x));
+  return [upTo(TIER1), upTo(TIER2) - upTo(TIER1), m - upTo(TIER2)];
+}
+const pay = (d, m) => { const [n, q, h] = split(d, m); return (n + q * 1.25 + h * 1.5) * rateOn(d) / 60; };
+const earned = d => pay(d, worked(d));
+function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
+  const sum = days.map(d => split(d, worked(d))).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0]);
+  const parts = [[sum[1], '+25'], [sum[2], '+50']].filter(x => x[0]).map(([m, p]) => `${fmt(m)} à ${p}\u00a0%`);
+  return parts.length ? `<p class="soft small">dont ${parts.join(' et ')}</p>` : '';
+}
 const euros = n => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const due = d => first && d < first ? 0 : planned(d); // rien n'est attendu avant le premier jour suivi
 const total = (days, f) => days.reduce((n, d) => n + f(d), 0);
@@ -101,7 +112,7 @@ function head(title, sub, prev, next) {
 }
 function summary(a, b) {
   const g = gap(a, b), all = first ? gap(first, today()) : null, current = a <= today() && b >= today();
-  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${total(range(a, b), earned) ? `<p class="pay num">${euros(total(range(a, b), earned))}</p>` : ''}
+  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${total(range(a, b), earned) ? `<p class="pay num">${euros(total(range(a, b), earned))}</p>${extras(range(a, b))}` : ''}
   <dl class="sum"><dt>${current ? 'Écart à ce jour' : 'Écart'}</dt><dd class="num">${g === null ? '–' : signed(g)}</dd>${all === null ? '' : `<dt>Solde depuis le ${say(first, { day: 'numeric', month: 'short', year: 'numeric' })}</dt><dd class="num">${signed(all)}</dd>`}</dl>`;
 }
 function bars(rows) { // rows : { href, name, sub, w, p, now, off }
@@ -128,7 +139,7 @@ function press(form) { for (const b of form.querySelectorAll('[data-time]')) b.s
 function forecast(s) { // durée et gain des horaires affichés, avant d'enregistrer
   if (!isTime(s.start) || !isTime(s.end) || s.start === s.end || !(s.pause >= 0) || s.pause >= span(s)) return '';
   const rate = rateOn(day());
-  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(len(s) * rate / 60)}</strong>` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
+  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(pay(day(), len(s)))}</strong>${split(day(), len(s))[0] < len(s) ? ', heures supplémentaires majorées' : ''}` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
 }
 function quick(d) {
   const s = usual(d);
@@ -147,7 +158,7 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))}</p>` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))}</p>${extras([d])}` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
       <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
@@ -176,7 +187,7 @@ const screens = {
       <div class="week">${DAYS.map((d, i) => `<label><span class="day" style="display:block">${d}</span><input class="field" name="d${i}" autocomplete="off" value="${p[i] ? fmt(p[i]) : 0}"></label>`).join('')}<strong>Total</strong><strong class="num" id="sum" style="text-align:right;padding-right:14px">${fmt(p.reduce((x, y) => x + y, 0))}</strong></div>
       <label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>
       <p class="err" role="alert"></p><button class="btn hot">Enregistrer les heures prévues</button></form>
-      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes. Mets ton taux net pour voir du net, ou brut pour du brut. Les majorations d’heures supplémentaires ne sont pas comptées.</p>
+      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes. Mets ton taux net pour voir du net, ou brut pour du brut. Chaque semaine, les heures sont majorées de 25 % de la 36e à la 43e, puis de 50 % au-delà.</p>
       <label>Euros par heure<input class="field" name="rate" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,50" value="${rateOn(today()) ? String(rateOn(today())).replace('.', ',') : ''}"></label>
       ${data.rates.length ? '<label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>' : ''}
       <p class="err" role="alert"></p><button class="btn">Enregistrer le taux horaire</button></form>
