@@ -1,6 +1,6 @@
 @font-face{font-family:Bricolage;src:url(fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
-:root{color-scheme:light;--bg:#cfe6ff;--card:#fff;--line:#a9c8ea;--ink:#10265c;--soft:#415a8a;--hot:#2351e0;--on-hot:#fff;--accent:#2351e0;--err:#a81d2d;--track:#fff;--done:#9cc7ff;--rest:#8fa9cb;--now:#ffd95e;--on-now:#10265c;--bar:calc(64px + env(safe-area-inset-bottom,0px))}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0c1838;--card:#192a58;--line:#33487f;--ink:#edf3ff;--soft:#abbde4;--hot:#2f5ce8;--accent:#94b9ff;--err:#ffa3a3;--track:#192a58;--done:#2c4a92;--rest:#5f77ab}}
+:root{color-scheme:light;--bg:#f5f9fe;--card:#e4effb;--nav:#fff;--line:#c6daf0;--ink:#10265c;--soft:#4a6190;--hero:#c4e0ff;--on-hero:#10265c;--hot:#2351e0;--on-hot:#fff;--accent:#2351e0;--bar-fill:#6ba3f8;--err:#a81d2d;--track:#e4effb;--done:#c4e0ff;--rest:#b4c5da;--now:#ffe48a;--on-now:#10265c;--bar:calc(64px + env(safe-area-inset-bottom,0px))}
+:root[data-theme=sombre]{color-scheme:dark;--bg:#0c1838;--card:#192a58;--nav:#192a58;--line:#33487f;--ink:#edf3ff;--soft:#abbde4;--hero:#2f5ce8;--on-hero:#fff;--hot:#2f5ce8;--accent:#94b9ff;--bar-fill:#94b9ff;--err:#ffa3a3;--track:#192a58;--done:#2c4a92;--rest:#5f77ab;--now:#ffd95e}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Bricolage,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 main{max-width:620px;margin:auto;padding:calc(14px + env(safe-area-inset-top,0px)) 16px calc(var(--bar) + 28px);min-height:100vh;min-height:100dvh}
@@ -19,7 +19,7 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .step{display:flex;gap:6px;align-items:center}
 .step a{min-width:46px;height:46px;border-radius:99px;background:var(--card);display:grid;place-items:center;text-decoration:none;font-weight:600;font-size:14px}
 .step svg{width:20px}
-.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px 12px;background:var(--hot);color:var(--on-hot);margin:0 -16px 14px;padding:26px 16px 22px}
+.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:8px 12px;background:var(--hero);color:var(--on-hero);margin:0 -16px 14px;padding:26px 16px 22px}
 .hero+p{margin-top:0}
 .big{font-size:clamp(52px,17vw,66px);line-height:1;letter-spacing:-.065em;font-weight:800;white-space:nowrap}
 .band{margin:22px 0 26px}
@@ -49,10 +49,10 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .bars .val{text-align:right;font-weight:700;white-space:nowrap}
 .bars .val.none{font-weight:400;color:var(--soft)}
 .plot{position:relative;height:34px;display:flex;align-items:center}
-.plot i{height:26px;background:var(--accent)}
+.plot i{height:26px;background:var(--bar-fill)}
 .plot i.rest{background:var(--rest)}
 .bars a[aria-current] .plot b{background:var(--on-now);box-shadow:0 0 0 2px var(--now)}
-.bars a[aria-current] .plot i{background:#2351e0}
+.bars a[aria-current] .plot i{background:#3f78e8}
 .plot b{position:absolute;inset-block:0;width:2px;margin-left:-2px;background:var(--ink);box-shadow:0 0 0 2px var(--bg)}
 .key{margin-top:10px}.key::before{content:"";display:inline-block;width:2px;height:14px;background:var(--ink);margin-right:8px;vertical-align:-2px}
 .cal{width:100%;border-collapse:separate;border-spacing:2px;table-layout:fixed;margin:0 -2px;width:calc(100% + 4px)}
@@ -65,7 +65,7 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .cal td a.now{background:var(--now);color:var(--on-now)}
 .cal td.wk a{background:none;color:var(--soft);text-align:right;align-items:end}
 .cal td .off{font-size:12px;letter-spacing:-.03em;overflow:hidden}
-nav{position:fixed;inset:auto 0 0;height:var(--bar);padding:0 max(8px,calc((100% - 620px)/2)) env(safe-area-inset-bottom,0px);background:var(--card);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);z-index:5}
+nav{position:fixed;inset:auto 0 0;height:var(--bar);padding:0 max(8px,calc((100% - 620px)/2)) env(safe-area-inset-bottom,0px);background:var(--nav);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,1fr);z-index:5}
 nav a{display:grid;place-content:center;justify-items:center;gap:2px;text-decoration:none;font-size:13px;font-weight:600;color:var(--soft)}
 nav svg{width:23px;height:23px}
 nav a[aria-current]{color:var(--accent)}
