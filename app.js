@@ -10,8 +10,9 @@ const OFF = ['Congé', 'Férié', 'Maladie', 'Autre'];
 const EPOCH = '0000-01-01';
 // sessions : { id, date, start, end, pause, note }, heures en « HH:MM » ; une fin avant le début tombe le lendemain
 // presets : heures proposées en boutons sous Début et Fin, et pause habituelle en minutes
+// rates : taux horaires en euros, valables à partir de « from » comme les plans
 // off : { date: motif } ; plans : heures prévues par jour (minutes, lundi d'abord), valables à partir de « from »
-const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 } });
+const blank = () => ({ sessions: [], off: {}, plans: [{ from: EPOCH, days: [420, 420, 420, 420, 420, 0, 0] }], presets: { start: ['06:45', '07:45'], end: ['15:30', '16:30'], pause: 45 }, rates: [] });
 let data, byDay, first;
 function load() { data = clean(read('heures.data', null)) || blank(); index(); }
 function index() {
@@ -33,6 +34,8 @@ function clean(d) { // écarte tout ce qui n'a pas la forme attendue (sauvegarde
   for (const [k, v] of Object.entries(d.off || {})) if (isDate(k)) out.off[k] = String(v);
   for (const k of ['start', 'end']) if (Array.isArray(d.presets?.[k])) out.presets[k] = d.presets[k].filter(isTime).slice(0, 4);
   if (d.presets?.pause >= 0 && d.presets.pause <= 600) out.presets.pause = Math.round(d.presets.pause);
+  const rates = (Array.isArray(d.rates) ? d.rates : []).filter(x => x && typeof x.from === 'string' && x.rate >= 0 && x.rate <= 1000);
+  if (rates.some(x => x.from === EPOCH)) out.rates = rates.map(x => ({ from: x.from, rate: +x.rate })).sort((a, b) => a.from.localeCompare(b.from));
   const plans = (Array.isArray(d.plans) ? d.plans : []).filter(p => p && typeof p.from === 'string' && Array.isArray(p.days) && p.days.length === 7 && p.days.every(n => n >= 0 && n <= 1440));
   if (plans.some(p => p.from === EPOCH)) out.plans = plans.sort((a, b) => a.from.localeCompare(b.from));
   return out;
@@ -61,6 +64,9 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 /* ---------- Calculs ---------- */
 const worked = d => (byDay.get(d) || []).reduce((n, s) => n + len(s), 0);
 const planned = d => data.off[d] ? 0 : data.plans.findLast(p => p.from <= d).days[wd(d)];
+const rateOn = d => data.rates.findLast(x => x.from <= d)?.rate || 0;
+const earned = d => worked(d) * rateOn(d) / 60;
+const euros = n => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const due = d => first && d < first ? 0 : planned(d); // rien n'est attendu avant le premier jour suivi
 const total = (days, f) => days.reduce((n, d) => n + f(d), 0);
 function gap(a, b) { // écart entre travaillé et prévu ; null si rien n'est encore suivi sur la période
@@ -95,7 +101,7 @@ function head(title, sub, prev, next) {
 }
 function summary(a, b) {
   const g = gap(a, b), all = first ? gap(first, today()) : null, current = a <= today() && b >= today();
-  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>
+  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${total(range(a, b), earned) ? `<p class="pay num">${euros(total(range(a, b), earned))}</p>` : ''}
   <dl class="sum"><dt>${current ? 'Écart à ce jour' : 'Écart'}</dt><dd class="num">${g === null ? '–' : signed(g)}</dd>${all === null ? '' : `<dt>Solde depuis le ${say(first, { day: 'numeric', month: 'short', year: 'numeric' })}</dt><dd class="num">${signed(all)}</dd>`}</dl>`;
 }
 function bars(rows) { // rows : { href, name, sub, w, p, now, off }
@@ -119,10 +125,20 @@ function times(s) { // champs Début et Fin, avec leurs heures habituelles à to
   return `<div class="pair times">${[['start', 'Début'], ['end', 'Fin']].map(([k, name]) => `<div><label>${name}<input class="field" type="time" name="${k}" value="${s[k]}"></label><div class="chips">${data.presets[k].map(t => `<button type="button" data-act="preset" data-for="${k}" data-time="${t}" aria-label="${name} à ${chip(t)}" aria-pressed="${t === s[k]}">${chip(t)}</button>`).join('')}</div></div>`).join('')}</div>`;
 }
 function press(form) { for (const b of form.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', form.elements[b.dataset.for].value === b.dataset.time); }
+function forecast(s) { // durée et gain des horaires affichés, avant d'enregistrer
+  if (!isTime(s.start) || !isTime(s.end) || s.start === s.end || !(s.pause >= 0) || s.pause >= span(s)) return '';
+  const rate = rateOn(day());
+  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(len(s) * rate / 60)}</strong>` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
+}
 function quick(d) {
   const s = usual(d);
   return `<form id="quick" class="stack" novalidate>${times(s)}
-    <div class="pair save"><label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label><button class="btn hot">Enregistrer</button></div><p class="err" role="alert"></p></form>`;
+    <div class="pair save"><label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${s.pause || ''}" placeholder="0"></label><button class="btn hot">Enregistrer</button></div><p id="forecast" class="num">${forecast(s)}</p><p class="err" role="alert"></p></form>`;
+}
+function preview(form) {
+  if (form?.id !== 'quick') return;
+  const f = form.elements;
+  $('#forecast').innerHTML = forecast({ start: f.start.value, end: f.end.value, pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) });
 }
 const screens = {
   jour() {
@@ -131,7 +147,7 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))}</p>` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
       <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
@@ -160,6 +176,10 @@ const screens = {
       <div class="week">${DAYS.map((d, i) => `<label><span class="day" style="display:block">${d}</span><input class="field" name="d${i}" autocomplete="off" value="${p[i] ? fmt(p[i]) : 0}"></label>`).join('')}<strong>Total</strong><strong class="num" id="sum" style="text-align:right;padding-right:14px">${fmt(p.reduce((x, y) => x + y, 0))}</strong></div>
       <label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>
       <p class="err" role="alert"></p><button class="btn hot">Enregistrer les heures prévues</button></form>
+      <h2>Taux horaire</h2><form id="pay" class="stack" novalidate><p class="soft">Sert à calculer ce que tu gagnes. Mets ton taux net pour voir du net, ou brut pour du brut. Les majorations d’heures supplémentaires ne sont pas comptées.</p>
+      <label>Euros par heure<input class="field" name="rate" inputmode="decimal" autocomplete="off" placeholder="Par exemple 12,50" value="${rateOn(today()) ? String(rateOn(today())).replace('.', ',') : ''}"></label>
+      ${data.rates.length ? '<label>Appliquer<select class="field" name="scope"><option value="week">À partir de cette semaine</option><option value="all">Partout, semaines passées comprises</option></select></label>' : ''}
+      <p class="err" role="alert"></p><button class="btn">Enregistrer le taux horaire</button></form>
       <h2>Horaires habituels</h2><form id="presets" class="stack" novalidate><p class="soft">Les boutons proposés sous Début et Fin, et la pause déjà remplie. Sépare les heures par une virgule, quatre au plus.</p>
       <div class="pair"><label>Début<input class="field" name="start" autocomplete="off" value="${data.presets.start.map(chip).join(', ')}"></label><label>Fin<input class="field" name="end" autocomplete="off" value="${data.presets.end.map(chip).join(', ')}"></label></div>
       <label>Pause, en minutes<input class="field" type="number" inputmode="numeric" min="0" name="pause" value="${data.presets.pause}"></label>
@@ -203,7 +223,7 @@ function slotSheet(s, kind, title) { // kind : new ou edit
     <div class="pair">${kind === 'new' ? '' : `<button type="button" class="btn" data-act="remove">Supprimer</button>`}<button type="button" class="btn" data-act="close"${kind === 'new' ? ' style="grid-column:span 2"' : ''}>Annuler</button></div></form>`);
 }
 const acts = {
-  preset(b) { b.form.elements[b.dataset.for].value = b.dataset.time; press(b.form); },
+  preset(b) { b.form.elements[b.dataset.for].value = b.dataset.time; press(b.form); preview(b.form); },
   new() {
     const d = day();
     slotSheet({ id: uid(), date: d, note: '', ...usual(d) }, 'new', 'Nouveau créneau');
@@ -266,6 +286,13 @@ const forms = {
     for (const d of days) data.off[d] = f.why.value;
     sheet.close(); save(); toast(days.length > 1 ? `${days.length} jours d’absence notés` : 'Absence notée');
   },
+  pay(f, fail) {
+    const v = f.rate.value.replace(/[\s€]/g, '').replace(',', '.'), rate = v ? +v : 0;
+    if (!/^(\d+(\.\d{1,2})?)?$/.test(v) || rate > 1000) return fail('Taux illisible. Écris par exemple 12,50.');
+    const from = !data.rates.length || f.scope.value === 'all' ? EPOCH : monday(today()); // le premier taux vaut pour tout
+    data.rates = [...data.rates.filter(x => x.from < from), { from, rate }];
+    save(); toast(rate ? 'Taux horaire enregistré' : 'Taux horaire retiré');
+  },
   presets(f, fail) {
     const out = { pause: f.pause.validity.badInput ? NaN : Math.round(+f.pause.value) };
     if (!(out.pause >= 0 && out.pause <= 600)) { f.pause.focus(); return fail('La pause doit être un nombre de minutes, 600 au plus.'); }
@@ -298,6 +325,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.type === 'time') press(e.target.form);
+  preview(e.target.form);
   if (e.target.form?.id !== 'plan') return;
   const n = DAYS.reduce((t, _, i) => t + parse(e.target.form.elements['d' + i].value), 0);
   $('#sum').textContent = isNaN(n) ? '–' : fmt(n);

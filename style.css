@@ -82,3 +82,5 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .chips button{flex:1 1 64px;min-height:46px;border-radius:12px;background:var(--track);font-weight:650;font-variant-numeric:tabular-nums}
 .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .times{margin-bottom:6px}
+.pay{font-size:23px;font-weight:650;margin-top:8px}
+#forecast:empty{display:none}
