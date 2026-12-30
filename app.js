@@ -75,10 +75,14 @@ function split(d, m) { // m minutes travaillées le jour d, réparties en [norma
 }
 const pay = (d, m) => { const [n, q, h] = split(d, m); return (n + q * 1.25 + h * 1.5) * rateOn(d) / 60; };
 const earned = d => pay(d, worked(d));
-function money(days) { // brut et net d'une période ; celui qui n'est pas saisi est estimé
-  const sum = total(days, earned), keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
+function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est pas saisi est estimé
+  const keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
+  return { net, gross: euros(net ? sum / keep : sum), after: euros(net ? sum : sum * keep) };
+}
+function money(days) {
+  const sum = total(days, earned), { net, gross, after } = both(sum);
   if (!sum) return '';
-  return `<dl class="sum money"><dt>${net ? 'Brut estimé' : 'Brut'}</dt><dd class="num gross">${euros(net ? sum / keep : sum)}</dd><dt>${net ? 'Net' : 'Net estimé'}</dt><dd class="num net">${euros(net ? sum : sum * keep)}</dd></dl>${extras(days)}`;
+  return `<dl class="sum money"><dt>${net ? 'Brut estimé' : 'Brut'}</dt><dd class="num gross">${gross}</dd><dt>${net ? 'Net' : 'Net estimé'}</dt><dd class="num net">${after}</dd></dl>${extras(days)}`;
 }
 function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
   const sum = days.map(d => split(d, worked(d))).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0]);
@@ -146,8 +150,8 @@ function times(s) { // champs Début et Fin, avec leurs heures habituelles à to
 function press(form) { for (const b of form.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', form.elements[b.dataset.for].value === b.dataset.time); }
 function forecast(s) { // durée et gain des horaires affichés, avant d'enregistrer
   if (!isTime(s.start) || !isTime(s.end) || s.start === s.end || !(s.pause >= 0) || s.pause >= span(s)) return '';
-  const rate = rateOn(day());
-  return `${fmt(len(s))}${rate ? `, soit <strong>${euros(pay(day(), len(s)))} ${data.pay.kind}</strong>${split(day(), len(s))[0] < len(s) ? ', heures supplémentaires majorées' : ''}` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
+  const rate = rateOn(day()), { net, gross, after } = both(pay(day(), len(s)));
+  return `${fmt(len(s))}${rate ? `, soit <strong>${gross} brut</strong>${net ? ' (estimé)' : ''} et <strong>${after} net</strong>${net ? '' : ' (estimé)'}${split(day(), len(s))[0] < len(s) ? ', heures supplémentaires majorées' : ''}` : ' de travail. <a href="#reglages">Fixer mon taux horaire</a>'}`;
 }
 function quick(d) {
   const s = usual(d);
@@ -166,7 +170,7 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${earned(d) ? `<p class="pay num">${euros(earned(d))} ${data.pay.kind}</p>${extras([d])}` : ''}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${money([d])}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
       <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {
