@@ -79,15 +79,14 @@ function both(sum) { // montant au taux saisi → brut et net ; celui qui n'est 
   const keep = 1 - data.pay.charges / 100, net = data.pay.kind === 'net';
   return { net, gross: euros(net ? sum / keep : sum), after: euros(net ? sum : sum * keep) };
 }
-function money(days) {
-  const sum = total(days, earned), { net, gross, after } = both(sum);
-  if (!sum) return '';
-  return `<dl class="sum money"><dt>${net ? 'Brut estimé' : 'Brut'}</dt><dd class="num gross">${gross}</dd><dt>${net ? 'Net' : 'Net estimé'}</dt><dd class="num net">${after}</dd></dl>${extras(days)}`;
+function hero(days, sub) { // heures en grand, montants à droite ; « ≈ » marque celui qui est estimé
+  const w = total(days, worked), sum = total(days, earned), { net, gross, after } = both(sum);
+  return `<div class="hero"><p class="big">${w ? fmt(w) : '0\u00a0h'}</p>${sum ? `<div class="money num"><p>${net ? '≈\u00a0' : ''}<b class="gross">${gross}</b> brut</p><p>${net ? '' : '≈\u00a0'}<b class="net">${after}</b> net</p></div>` : ''}</div><p class="soft">${sub}</p>${sum ? extras(days) : ''}`;
 }
 function extras(days) { // « dont 3 h à +25 % et 1 h à +50 % »
   const sum = days.map(d => split(d, worked(d))).reduce((t, x) => t.map((n, i) => n + x[i]), [0, 0, 0]);
   const parts = [[sum[1], '+25'], [sum[2], '+50']].filter(x => x[0]).map(([m, p]) => `${fmt(m)} à ${p}\u00a0%`);
-  return parts.length ? `<p class="soft small">dont ${parts.join(' et ')}</p>` : '';
+  return parts.length ? `<p class="soft small extras">dont ${parts.join(' et ')}</p>` : '';
 }
 const euros = n => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 const due = d => first && d < first ? 0 : planned(d); // rien n'est attendu avant le premier jour suivi
@@ -124,7 +123,7 @@ function head(title, sub, prev, next) {
 }
 function summary(a, b) {
   const g = gap(a, b), all = first ? gap(first, today()) : null, current = a <= today() && b >= today();
-  return `<p class="big">${fmt(total(range(a, b), worked))}</p><p class="soft">sur ${fmt(total(range(a, b), due))} prévues</p>${money(range(a, b))}
+  return `${hero(range(a, b), `sur ${fmt(total(range(a, b), due))} prévues`)}
   <dl class="sum"><dt>${current ? 'Écart à ce jour' : 'Écart'}</dt><dd class="num">${g === null ? '–' : signed(g)}</dd>${all === null ? '' : `<dt>Solde depuis le ${say(first, { day: 'numeric', month: 'short', year: 'numeric' })}</dt><dd class="num">${signed(all)}</dd>`}</dl>`;
 }
 function bars(rows) { // rows : { href, name, sub, w, p, now, off }
@@ -170,7 +169,7 @@ const screens = {
     if (w && left < 0) state += `, ${signed(-left)}`;
     else if (w && d === t && left > 0) state += `, encore ${fmt(left)}`;
     return head(say(d, { weekday: 'long', day: 'numeric', month: 'long' }), d.slice(0, 4) === t.slice(0, 4) ? '' : d.slice(0, 4), add(d, -1), add(d, 1))
-      + `<p class="big">${w ? fmt(w) : '0\u00a0h'}</p><p class="soft">${state}</p>${money([d])}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
+      + `${hero([d], state)}${list.length ? `${band(d)}<div class="list">${list.map(s => `<button class="slot" data-act="edit" data-id="${esc(s.id)}"><span><strong class="num">${s.start} – ${s.end}</strong>${s.pause || s.note ? `<small>${[s.pause ? `Pause ${fmt(s.pause)}` : '', esc(s.note)].filter(Boolean).join(' · ')}</small>` : ''}</span><span class="num">${fmt(len(s))}</span></button>`).join('')}</div>` : p ? quick(d) : ''}
       <div class="${list.length || !p ? 'pair' : 'stack'}" style="margin-top:${list.length || p ? 10 : 24}px">${list.length || !p ? '<button class="btn" data-act="new">Ajouter un créneau</button>' : ''}${off ? '<button class="btn" data-act="present">Retirer l’absence</button>' : '<button class="btn" data-act="off">Noter une absence</button>'}</div>`;
   },
   semaine() {

@@ -19,8 +19,9 @@ header{display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;m
 .step{display:flex;gap:6px;align-items:center}
 .step a{min-width:46px;height:46px;border-radius:12px;background:var(--card);display:grid;place-items:center;text-decoration:none;font-weight:600;font-size:14px}
 .step svg{width:20px}
-.big{font-size:64px;line-height:1;letter-spacing:-.045em;font-weight:650;white-space:nowrap}
-.big+p{margin-top:8px}
+.hero{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
+.hero+p{margin-top:8px}
+.big{font-size:54px;line-height:1;letter-spacing:-.045em;font-weight:650;white-space:nowrap}
 .band{margin:22px 0 26px}
 .band .track{position:relative;height:44px;border-radius:8px;background:var(--track);overflow:hidden}
 .band i{position:absolute;inset-block:0;background:var(--ink);border-radius:4px;min-width:3px}
@@ -83,5 +84,6 @@ label{display:grid;gap:5px;font-size:14px;font-weight:600}
 .chips [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .times{margin-bottom:6px}
 #forecast:empty{display:none}
-.money{margin:14px 0 0}
-.money+.small{margin-top:4px}
+.money{line-height:1.4;white-space:nowrap;text-align:right}
+.money b{font-size:18px;font-weight:650}
+.extras{margin-top:2px}
